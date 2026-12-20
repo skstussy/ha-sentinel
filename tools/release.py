@@ -44,6 +44,10 @@ def package():
     ):
         path = root / f"HA-Sentinel-1.5.0-{kind}.zip"
         with ZipFile(path, "w", compression=ZIP_DEFLATED) as out:
+            if kind == "Add-on":
+                out.writestr("ha_sentinel/LICENSE", files["LICENSE"])
+            if kind == "Companion":
+                out.writestr("custom_components/ha_sentinel/LICENSE", files["LICENSE"])
             for name, data in files.items():
                 if not name.startswith(prefix) or (
                     kind == "Add-on"
