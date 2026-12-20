@@ -3,11 +3,29 @@ import { isIP } from "node:net";
 import { z } from "zod";
 import {
   feedCatalog,
+  reviewProviders,
+  reviewDefaults,
   quotaCaps,
   quotaDefaults,
   providerNames,
 } from "./shared.mjs";
 export const configSchema = z.strictObject({
+  commercialVPN: z.boolean().default(false),
+  reviewAuto: z.boolean().default(false),
+  reviewAlerts: z.boolean().default(false),
+  reviewServices: z
+    .array(z.enum(reviewProviders))
+    .max(reviewProviders.length)
+    .refine((v) => new Set(v).size === v.length)
+    .default([]),
+  reviewHigh: z.int().min(24).max(720).default(reviewDefaults.reviewHigh),
+  reviewDisputed: z
+    .int()
+    .min(24)
+    .max(720)
+    .default(reviewDefaults.reviewDisputed),
+  reviewRoutine: z.int().min(24).max(720).default(reviewDefaults.reviewRoutine),
+  reviewDaily: z.int().min(1).max(100).default(reviewDefaults.reviewDaily),
   feeds: z
     .array(z.enum(Object.keys(feedCatalog)))
     .max(4)

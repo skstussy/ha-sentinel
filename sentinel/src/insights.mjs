@@ -207,6 +207,11 @@ export function reputation(rows, ban, history = [], initial) {
       row.historicalRelay = data.historicalRelay;
       row.historicalExit = data.historicalExit;
     }
+    if (
+      name === "ipapi.is" &&
+      ["vpn_server", "exit_node"].includes(data.vpnKind)
+    )
+      row.vpnKind = data.vpnKind;
     if (["IP Tools", "Recovered cache"].includes(data.origin))
       row.origin = data.origin;
     // Offline database lookups are repeatable reads, not provider checks.
@@ -238,6 +243,7 @@ export function reputation(rows, ban, history = [], initial) {
     tor,
     noise,
     vpn,
+    vpnKind,
     proxy,
     relay,
     origin,
@@ -263,7 +269,18 @@ export function reputation(rows, ban, history = [], initial) {
     if (noise != null)
       labels.push(noise ? "Scanner observed" : "No scanner signal");
     if (tor != null) labels.push(tor ? "Tor exit" : "No Tor signal");
-    if (vpn != null) labels.push(vpn ? "VPN detected" : "No VPN signal");
+    if (vpn != null)
+      labels.push(
+        vpn
+          ? vpnKind === "vpn_server"
+            ? "VPN server"
+            : vpnKind === "exit_node"
+              ? "VPN exit reported"
+              : "VPN detected"
+          : name === "X4BNet"
+            ? "No range match"
+            : "No VPN signal",
+      );
     if (relay != null)
       labels.push(relay ? "Privacy relay detected" : "No relay signal");
     if (proxy != null)

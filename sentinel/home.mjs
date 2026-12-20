@@ -1,3 +1,4 @@
+import { monitoring } from "./monitor.mjs";
 import { threatFeeds } from "./feeds.mjs";
 import { assessment, ipTools } from "./iptools.mjs";
 import { worse } from "./centre.mjs";
@@ -36,6 +37,12 @@ export async function connect(store, health, env, opts) {
     feeds.tick(manual).catch(() => {
       if (!stopped) health["Threat feeds"] = "Storage unavailable";
     });
+  const monitor = monitoring(store, reviews, feeds, intel, budget.usage, () => {
+    if (due(store, "review-change", 300000, Date.now()))
+      route(
+        "Evidence changed for a reviewed ban. Open the Investigation Centre to compare checks.",
+      );
+  });
   const tools = ipTools(
     store,
     intel,
@@ -344,6 +351,9 @@ export async function connect(store, health, env, opts) {
       route(batch + " grouped security alerts · Review activity in Sentinel.");
       batch = 0;
     }
+    monitor.tick().catch(() => {
+      if (!stopped) health["Scheduled reviews"] = "Review interrupted";
+    });
     await store.hub.recheck(intel, store.remember, () => stopped);
     if (stopped) return;
     if (c.companion)
@@ -429,6 +439,7 @@ export async function connect(store, health, env, opts) {
   return {
     receive,
     feeds,
+    monitor,
     refreshFeeds,
     async testNotification() {
       const c = store.config;
@@ -531,6 +542,7 @@ export async function connect(store, health, env, opts) {
       stopped = true;
       store.observeVerdicts(null);
       tools.stop();
+      monitor.stop();
       feeds.stop();
       reviews.cancel();
       geo.stop();

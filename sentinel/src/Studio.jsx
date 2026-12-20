@@ -1,3 +1,4 @@
+import { Signals, Schedule } from "./Evidence";
 import { FeedDashboard } from "./Threats";
 import React, { useState, useRef, useMemo, useEffect } from "react";
 import {
@@ -402,6 +403,7 @@ export function Inspector({ e, state, close, go, open }) {
           ))}
         </div>
         <SourceEvidence detail record={e} />
+        <Signals compact profile={state.profiles?.[e.ip]} />
         <Clues state={state} ip={e.ip} rows={rows} ban={e.ban ? e : null} />
         <button className="btn" onClick={() => go(15, { sourceIp: e.ip })}>
           Open IP Tools
@@ -471,6 +473,7 @@ export function Health({ state, action }) {
           </span>
         ))}
       </div>
+      <Schedule state={state} />
       <FeedDashboard state={state} action={action} />
       <h3>Request budgets</h3>
       <small>
@@ -492,6 +495,15 @@ export function Health({ state, action }) {
         return (
           <div key={p} className="row2">
             <span>
+              <meter
+                className="evQuota"
+                aria-label={p + " daily quota used"}
+                value={u.used.day}
+                min="0"
+                max={caps.day || 1}
+                high={(caps.day || 1) * 0.8}
+                optimum="0"
+              />
               <b>{p}</b> ·{" "}
               {u.disabled || (p !== "MaxMind" && !c.providers.includes(p))
                 ? "Disabled"

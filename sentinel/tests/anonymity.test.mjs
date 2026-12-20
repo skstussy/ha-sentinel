@@ -54,7 +54,10 @@ test("X4BNet shares per-family downloads across jobs and reloads, refuses invali
     1,
   );
   assert.equal((await check("2001:4860:4860::8888")).vpn, true);
-  assert.equal((await check("9.9.9.9", service(), true)).vpn, false);
+  const absent = await check("9.9.9.9", service(), true);
+  assert.equal(absent.vpn, undefined);
+  assert.equal(absent.observations.X4BNet.vpn, false);
+  assert.equal(networkEvidence(absent)[0].rangeMiss, true);
   assert.equal(budget.usage().X4BNet.used.day, 2);
   assert.ok(calls.every((x) => x.match(/\/output\/vpn\/ipv[46]\.txt$/)));
   store.db.exec("UPDATE vpn_lists SET observed=1");

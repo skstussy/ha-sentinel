@@ -205,7 +205,8 @@ test("manual and automatic refresh share cooldown, conditional reads and compari
   await f.service.tick(true);
   assert.equal(f.calls[1].opts.headers["If-None-Match"], '"example"');
   assert.equal(f.service.status()[0].unchanged, 1);
-  f.respond = (url) => new Response(payload(url, 7));
+  f.respond = (url) =>
+    new Response(payload(url, 7), { headers: { etag: '"changed"' } });
   f.now += 2 * day;
   await f.service.tick(true);
   f.restart();
@@ -213,6 +214,13 @@ test("manual and automatic refresh share cooldown, conditional reads and compari
   assert.equal(change.priorAt, f.now - 2 * day);
   assert.equal(change.prior, 3);
   assert.equal(change.score, 7);
+  const changedAt = f.now;
+  f.now += 2 * day;
+  f.respond = () => new Response(null, { status: 304 });
+  await f.service.tick(true);
+  f.restart();
+  assert.equal(f.service.lookup(address).changes[0].at, changedAt);
+  assert.equal(f.service.lookup(address).hits[0].at, f.now);
   f.respond = (url) => new Response(payload(url, 0));
   f.now += 2 * day;
   await f.service.tick(true);

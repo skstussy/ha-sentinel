@@ -1,3 +1,4 @@
+import { Changes, Spark } from "./Evidence";
 import React, { useMemo, useState, useEffect, useRef } from "react";
 import {
   MonitorPlay,
@@ -119,7 +120,7 @@ export function Briefing({ state, go, open, wall = false, masked = false }) {
   );
 }
 
-function Metric({ name, value, note, warn }) {
+function Metric({ name, value, note, warn, children }) {
   const [display, setDisplay] = useState(value);
   useEffect(() => {
     if (display === value) return;
@@ -145,6 +146,7 @@ function Metric({ name, value, note, warn }) {
       <span>{name}</span>
       <strong key={value}>{num(display)}</strong>
       <small>{note}</small>
+      {children}
     </div>
   );
 }
@@ -283,7 +285,9 @@ export function Command({
         note="Peak unresolved · 1h"
         warn={warning}
       />
-      <Metric name="Failed logins" value={recent.length} note="Last 24 hours" />
+      <Metric name="Failed logins" value={recent.length} note="Last 24 hours">
+        <Spark events={recent} now={now} />
+      </Metric>
       <Metric
         name="Source IPs"
         value={sources.size}
@@ -340,6 +344,9 @@ export function Command({
             <span>
               <b>{e.country || "Unknown location"}</b>{" "}
               {!masked && <SourceEvidence record={e} />}
+              {!masked && !wall && state.profiles?.[e.ip]?.positive > 0 && (
+                <small className="evTag">{state.profiles[e.ip].label}</small>
+              )}
               <small>
                 {masked ? (e.ban ? "HA ban" : e.method) : e.ip} ·{" "}
                 {ago(e.time, now)}
@@ -541,6 +548,7 @@ export function Command({
       )}
       <div className={warning ? "pulseRisk" : ""}>{metrics}</div>
 
+      {!masked && !wall && <Changes state={state} go={go} />}
       {!wall && country && (
         <button className="btn" onClick={() => changeCountry("")}>
           Clear country · {country}

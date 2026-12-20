@@ -425,6 +425,17 @@ export function intelligence(
             )
               continue;
             output.observations[p][k] = v;
+            if (p === "X4BNet" && k === "vpn" && v === false) continue;
+            if (
+              [
+                "detectedFrom",
+                "detectedUntil",
+                "operatorServices",
+                "vpnKind",
+                "vpnSeen",
+              ].includes(k)
+            )
+              continue;
             if (
               ["cc", "asn", "tor", "vpn", "proxy", "cloud", "city"].includes(
                 k,

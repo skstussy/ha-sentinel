@@ -8,7 +8,25 @@ const github = "https://raw.githubusercontent.com/";
 const scanner = github + "OpenFilters/internet-scanners/main/cidr/scanners_v";
 const warning = github + "MISP/misp-warninglists/main/lists/";
 const drop = "https://www.spamhaus.org/drop/drop_v";
+const commercialOperators = {
+  airvpn: "AirVPN",
+  ivpn: "IVPN",
+  mullvad: "Mullvad",
+  nordvpn: "NordVPN",
+  ovpn: "OVPN",
+  pia: "Private Internet Access",
+  protonvpn: "Proton VPN",
+  riseupvpn: "Riseup VPN",
+  surfshark: "Surfshark",
+  windscribe: "Windscribe",
+};
 const assets = [
+  ...Object.entries(commercialOperators).map(([slug, operator]) => ({
+    feed: "Commercial",
+    operator,
+    url: github + "Joe12387/open-source-vpn-ip-lists/master/" + slug + ".txt",
+    min: 5,
+  })),
   ...[4, 6].map((family) => ({
     feed: "OpenFilters",
     family,
@@ -113,7 +131,11 @@ function parse(asset, body) {
           published = row.timestamp * 1000;
           attribution = row.copyright;
         } else throw Error("Invalid DROP record");
-      } else range(s);
+      } else {
+        if (asset.feed === "Commercial" && (!isIP(s) || count >= 50000))
+          throw Error("Expected individual server");
+        range(s);
+      }
     }
   }
   if (count < asset.min || (asset.feed === "DROP" && !attribution))
@@ -148,11 +170,98 @@ export function threatFeeds(db, settings, request = fetch, clock = Date.now) {
   db.exec(
     "CREATE TABLE IF NOT EXISTS threat_cache (id TEXT PRIMARY KEY, attempt INTEGER DEFAULT 0, checked INTEGER DEFAULT 0, retry INTEGER DEFAULT 0, requests INTEGER DEFAULT 0, unchanged INTEGER DEFAULT 0, problem TEXT, etag TEXT, body TEXT, prior TEXT, priorAt INTEGER)",
   );
+  // Conditional revalidation changes freshness but must not re-date a listing change.
+  if (
+    !db
+      .prepare("PRAGMA table_info(threat_cache)")
+      .all()
+      .some((r) => r.name === "versionAt")
+  ) {
+    db.exec(
+      "ALTER TABLE threat_cache ADD COLUMN versionAt INTEGER; UPDATE threat_cache SET versionAt=checked",
+    );
+  }
+  // One membership interval per continuous listing. Revalidations store a
+  // timestamp only. Never infer coverage between missed downloads.
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS vpn_checks(id TEXT, at INTEGER, PRIMARY KEY(id,at));
+  CREATE TABLE IF NOT EXISTS vpn_servers(id TEXT,ip TEXT,start INTEGER,stop INTEGER, PRIMARY KEY(id,ip,start));
+  CREATE INDEX IF NOT EXISTS vpn_open ON vpn_servers(id,stop);`);
+  const checked = db.prepare("INSERT OR IGNORE INTO vpn_checks VALUES(?,?)");
+  const listed = db.prepare(
+    "SELECT ip FROM vpn_servers WHERE id=? AND stop IS NULL",
+  );
+  const add = db.prepare(
+    "INSERT OR IGNORE INTO vpn_servers VALUES(?,?,?,NULL)",
+  );
+  const remove = db.prepare(
+    "UPDATE vpn_servers SET stop=? WHERE id=? AND ip=? AND stop IS NULL",
+  );
+  const lastCheck = db.prepare(
+    "SELECT max(at) AS at FROM vpn_checks WHERE id=? AND at<=?",
+  );
+  const member = db.prepare(
+    "SELECT 1 FROM vpn_servers WHERE id=? AND ip=? AND start<=? AND (stop IS NULL OR stop>?)",
+  );
+  function archive(a, at, body) {
+    if (a.feed !== "Commercial") return;
+    if (body) {
+      const next = new Set(
+        body
+          .split(/\r?\n/)
+          .map((s) => s.trim())
+          .filter((s) => isIP(s))
+          .map((s) => ipaddr.process(s).toString()),
+      );
+      for (const { ip } of listed.all(a.id))
+        if (!next.delete(ip)) remove.run(at, a.id, ip);
+      for (const ip of next) add.run(a.id, ip, at);
+    }
+    checked.run(a.id, at);
+  }
+  function historical(ip, at) {
+    if (
+      !settings().commercialVPN ||
+      !external(ip) ||
+      !Number.isSafeInteger(at) ||
+      at > clock()
+    )
+      return;
+    const cutoff = Math.max(
+      clock() - Math.min(90, settings().retention ?? 90) * day,
+      at - settings().feedHours * hour,
+    );
+    ip = ipaddr.process(ip).toString();
+    const hits = [];
+    let coverage = 0;
+    for (const a of assets)
+      if (a.feed === "Commercial") {
+        const t = lastCheck.get(a.id, at).at;
+        if (!t || t < cutoff) continue;
+        coverage++;
+        if (member.get(a.id, ip, t, t))
+          hits.push({ operator: a.operator, at: t });
+      }
+    return { coverage, hits };
+  }
+  function persist(a, retry, etag, body) {
+    const at = clock();
+    db.exec("SAVEPOINT vpn_snapshot");
+    try {
+      archive(a, at, body);
+      if (body) save.run(at, at, retry, etag, body, a.id);
+      else reuse.run(at, retry, etag, a.id);
+      db.exec("RELEASE vpn_snapshot");
+    } catch (error) {
+      db.exec("ROLLBACK TO vpn_snapshot; RELEASE vpn_snapshot");
+      throw error;
+    }
+  }
   const rows = new Map(),
     indexes = new Map(),
     previous = new Map();
   const metadata = db.prepare(
-    "SELECT id,attempt,checked,retry,requests,unchanged,problem,etag,priorAt FROM threat_cache WHERE id=?",
+    "SELECT id,attempt,checked,retry,requests,unchanged,problem,etag,priorAt,versionAt FROM threat_cache WHERE id=?",
   );
   const reload = (a) => rows.set(a.id, metadata.get(a.id));
   const read = db.prepare("SELECT body,prior FROM threat_cache WHERE id=?");
@@ -163,7 +272,7 @@ export function threatFeeds(db, settings, request = fetch, clock = Date.now) {
     "UPDATE threat_cache SET problem=?,retry=? WHERE id=?",
   );
   const save = db.prepare(
-    "UPDATE threat_cache SET checked=?,problem=NULL,retry=?,etag=?,prior=body,priorAt=checked,body=? WHERE id=?",
+    "UPDATE threat_cache SET checked=?,versionAt=?,problem=NULL,retry=?,etag=?,prior=body,priorAt=checked,body=? WHERE id=?",
   );
   const reuse = db.prepare(
     "UPDATE threat_cache SET checked=?,problem=NULL,retry=?,etag=COALESCE(?,etag),unchanged=unchanged+1 WHERE id=?",
@@ -177,7 +286,9 @@ export function threatFeeds(db, settings, request = fetch, clock = Date.now) {
     active,
     controller;
   function enabled(a) {
-    return settings().feeds.includes(a.feed);
+    return a.feed === "Commercial"
+      ? !!settings().commercialVPN
+      : settings().feeds.includes(a.feed);
   }
   function load(a) {
     if (!enabled(a) || indexes.has(a.id) || !rows.get(a.id).checked) return;
@@ -248,7 +359,7 @@ export function threatFeeds(db, settings, request = fetch, clock = Date.now) {
     load(a);
     const old = rows.get(a.id),
       current = indexes.get(a.id);
-    const headers = { "User-Agent": "HA-Sentinel/2.0.5" };
+    const headers = { "User-Agent": "HA-Sentinel/2.0.6" };
     if (current && old.etag) headers["If-None-Match"] = old.etag;
     reserve.run(clock(), a.id);
     reload(a);
@@ -291,7 +402,7 @@ export function threatFeeds(db, settings, request = fetch, clock = Date.now) {
       retry = Math.min(8640000000000000, Math.ceil(retry));
       const etag = response.headers.get("etag");
       if (response.status === 304 && current && old.etag) {
-        reuse.run(clock(), retry, etag, a.id);
+        persist(a, retry, etag);
         return;
       }
       if (response.status !== 200) {
@@ -306,13 +417,13 @@ export function threatFeeds(db, settings, request = fetch, clock = Date.now) {
       );
       if (closed) return;
       if (current && read.get(a.id).body === body) {
-        reuse.run(clock(), retry, etag, a.id);
+        persist(a, retry, etag);
         return;
       }
       const fresh = parse(a, body);
       if (current && fresh.count < current.count / 2)
         throw Error("Unexpected shrinkage");
-      save.run(clock(), retry, etag, body, a.id);
+      persist(a, retry, etag, body);
       if (current) previous.set(a.id, current);
       indexes.set(a.id, fresh);
     } catch {
@@ -322,7 +433,14 @@ export function threatFeeds(db, settings, request = fetch, clock = Date.now) {
       active = controller = undefined;
     }
   }
+  let cleanup = 0;
   function tick(manual = false) {
+    if (!closed && clock() >= cleanup) {
+      const cut = clock() - Math.min(90, settings().retention ?? 90) * day;
+      db.prepare("DELETE FROM vpn_checks WHERE at<?").run(cut);
+      db.prepare("DELETE FROM vpn_servers WHERE stop<?").run(cut);
+      cleanup = clock() + day;
+    }
     if (closed) return Promise.resolve();
     for (const a of assets)
       if (!enabled(a)) {
@@ -371,7 +489,12 @@ export function threatFeeds(db, settings, request = fetch, clock = Date.now) {
         };
         if (score) hits.push(evidence);
         if (prior !== undefined && prior !== score)
-          changes.push({ ...evidence, prior, priorAt: rows.get(a.id).priorAt });
+          changes.push({
+            ...evidence,
+            at: rows.get(a.id).versionAt,
+            prior,
+            priorAt: rows.get(a.id).priorAt,
+          });
       }
       return { hits, changes, coverage, complete };
     }
@@ -425,6 +548,8 @@ export function threatFeeds(db, settings, request = fetch, clock = Date.now) {
   }
   return {
     tick,
+    historical,
+    snapshot,
     dashboard,
     lookup: (address) => snapshot().lookup(address),
     status: () => snapshot().files,

@@ -18,6 +18,25 @@ function signals(data) {
   return data;
 }
 
+// Select only documented metadata. Operator strings stay in the expiring cache.
+const stamp = (value) => {
+  const date =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && /^\d{4}-\d\d-\d\dT/.test(value)
+        ? Date.parse(value)
+        : NaN;
+  return Number.isSafeInteger(date) && date > 0 && date <= Date.now() + 60000
+    ? date
+    : undefined;
+};
+function operatorName(value) {
+  return typeof value === "string" &&
+    /^[\p{L}\p{N} .,&()_+'-]{1,70}$/u.test(value) &&
+    !ip(value)
+    ? value.trim()
+    : undefined;
+}
 export async function proxyCheck(address, key, request) {
   const url = new URL(
     "https://proxycheck.io/v3/" + encodeURIComponent(address),
@@ -38,7 +57,26 @@ export async function proxyCheck(address, key, request) {
     tor: bool(d.tor),
     cloud: bool(d.hosting),
     anonymous: bool(d.anonymous),
-    privacyService: result.operator?.name,
+    detectedFrom: stamp(d.first_seen),
+    detectedUntil: stamp(d.last_seen),
+    operatorServices: Array.isArray(result.operator?.services)
+      ? result.operator.services
+          .filter((v) =>
+            [
+              "vpn",
+              "proxy",
+              "residential_proxy",
+              "hosting",
+              "tor",
+              "public_proxy",
+              "datacenter",
+              "corporate_vpn",
+            ].includes(v),
+          )
+          .slice(0, 6)
+          .join(", ")
+      : undefined,
+    privacyService: operatorName(result.operator?.name),
   });
 }
 
@@ -50,6 +88,10 @@ export async function ipapi(address, key, request) {
   if (d.error || ip(d.ip) !== address) throw Error("Invalid lookup");
   const relay = d.egress_service?.type === "privacy_relay";
   const vpn =
+    (["exit_node", "vpn_server"].includes(d.vpn?.type) &&
+    ![false, "false", 0, "0"].includes(d.is_vpn)
+      ? true
+      : undefined) ??
     bool(d.is_vpn) ??
     (d.is_vpn === 1 || d.is_vpn === "true" || d.is_vpn?.is_vpn === true
       ? true
@@ -61,10 +103,17 @@ export async function ipapi(address, key, request) {
     cloud: bool(d.is_datacenter),
     mobile: bool(d.is_mobile),
     relay: relay || undefined,
+    vpnKind:
+      vpn && ["exit_node", "vpn_server"].includes(d.vpn?.type)
+        ? d.vpn.type
+        : undefined,
+    vpnSeen: vpn
+      ? (stamp(d.vpn?.last_seen) ?? stamp(d.vpn?.last_seen_str))
+      : undefined,
     privacyService: vpn
-      ? d.vpn?.service
+      ? operatorName(d.vpn?.service)
       : relay
-        ? d.egress_service.provider
+        ? operatorName(d.egress_service.provider)
         : undefined,
   });
 }

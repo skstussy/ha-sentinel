@@ -236,10 +236,12 @@ export async function makeApp(env = process.env, args = process.argv) {
     ).toString("hex");
     if (req.query.rev === rev) return res.json({ now: Date.now(), rev });
     const state = store.state(health, live?.native),
-      bans = live?.reviews.state();
+      bans = live?.reviews.state(),
+      feedData = live?.feeds.dashboard(state, bans);
     res.json({
       ...state,
-      ...live?.feeds.dashboard(state, bans),
+      ...feedData,
+      ...live?.monitor.dashboard(state, bans, feedData),
       usage: live?.usage(),
       bans,
       rev,
@@ -255,9 +257,13 @@ export async function makeApp(env = process.env, args = process.argv) {
     if (!address) return res.status(400).json({ error: "Invalid address" });
     res.json(store.reputation(address));
   });
-  app.get("/api/source", (req, res) =>
-    res.json(store.source(ip(req.query.ip))),
-  );
+  app.get("/api/source", (req, res) => {
+    const address = ip(req.query.ip),
+      items = store.source(address);
+    if (live && items.length && store.config.commercialVPN)
+      items[0].serverHistory = live.feeds.historical(address, items[0].time);
+    res.json(items);
+  });
   app.get("/api/archive", async (req, res) => {
     store.audit(req.actor, "export", "archive");
     res.attachment("sentinel-" + (demo ? "demo-" : "") + "archive.ndjson");
@@ -314,7 +320,7 @@ export async function makeApp(env = process.env, args = process.argv) {
       return res.json({ ok: true });
     }
     if (req.body?.action === "refresh-feeds") {
-      if (!live || !store.config.feeds.length)
+      if (!live || (!store.config.feeds.length && !store.config.commercialVPN))
         return res
           .status(400)
           .json({ error: "Enable a feed in live monitoring first." });

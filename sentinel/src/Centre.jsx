@@ -1,3 +1,4 @@
+import { CaseEvidence } from "./Evidence";
 import React, { useState, useEffect, useMemo } from "react";
 import ipaddr from "ipaddr.js";
 import { SourceEvidence } from "./ui";
@@ -543,6 +544,7 @@ function Dossier({ ip, state, action, api, go, select }) {
           {facts.asn ? "· AS" + facts.asn : ""}
         </span>
       </div>
+      <CaseEvidence {...{ state, ip, rows, facts, ban, series, select }} />
       <SourceEvidence detail record={ban} context="Ban review" />
       <SourceEvidence
         detail
@@ -697,7 +699,15 @@ function Dossier({ ip, state, action, api, go, select }) {
     </article>
   );
 }
-export function Centre({ state, initial, action, api, go, masked }) {
+export function Centre({
+  state,
+  initialVPN,
+  initial,
+  action,
+  api,
+  go,
+  masked,
+}) {
   const [selected, select] = useState(initial || ""),
     [search, set] = useState("");
   const byIP = useMemo(
@@ -705,6 +715,7 @@ export function Centre({ state, initial, action, api, go, masked }) {
     [state.files],
   );
   const [feedFilter, setFeedFilter] = useState("");
+  const [onlyVPN, toggleVPN] = useState(initialVPN);
   const [onlyConflicts, filterConflicts] = useState(false);
   const { choices, conflicts, sources } = useMemo(() => {
     const bans = banRecords(state.bans);
@@ -734,10 +745,12 @@ export function Centre({ state, initial, action, api, go, masked }) {
         Turn off privacy masking to inspect local case files.
       </section>
     );
+  const disputed = choices.filter((a) => state.profiles?.[a]?.disputed).length;
   const matches = choices.filter(
     (a) =>
       (!feedFilter || state.threats?.[a]?.[feedFilter]?.length) &&
       (!onlyConflicts || conflicts.has(a)) &&
+      (!onlyVPN || state.profiles?.[a]?.disputed) &&
       (a + " " + (byIP.get(a) || "Unfiled"))
         .toLowerCase()
         .includes(search.toLowerCase()),
@@ -776,6 +789,15 @@ export function Centre({ state, initial, action, api, go, masked }) {
               Country conflicts · {conflicts.size}
             </button>
           )}
+          {(disputed > 0 || onlyVPN) && (
+            <button
+              className="btn evFilter"
+              aria-pressed={!!onlyVPN}
+              onClick={() => toggleVPN(!onlyVPN)}
+            >
+              VPN disputes · {disputed}
+            </button>
+          )}
           <div className="caseList">
             {matches.slice(0, 200).map((a) => (
               <button
@@ -789,6 +811,15 @@ export function Centre({ state, initial, action, api, go, masked }) {
                   record={conflicts.get(a) || sources.get(a) || { ip: a }}
                 />
                 <small>{byIP.get(a) || "Unfiled"}</small>
+                {state.profiles?.[a]?.rows.length > 0 && (
+                  <small
+                    className="evTag"
+                    data-alert={state.profiles[a].disputed}
+                  >
+                    {state.profiles[a].label} · {state.profiles[a].rows.length}{" "}
+                    checks
+                  </small>
+                )}
               </button>
             ))}
           </div>

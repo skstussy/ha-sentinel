@@ -100,6 +100,9 @@ function NetworkDetails({ rows }) {
         <div key={row.provider} className="networkRow">
           <strong>{row.source || row.provider}</strong>
           <span>
+            {row.rangeMiss && (
+              <small>No range match · coverage incomplete</small>
+            )}
             {row.networkType}
             {row.service && <strong>{row.service}</strong>}
             {row.checked && (

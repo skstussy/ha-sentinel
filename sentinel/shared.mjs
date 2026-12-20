@@ -129,6 +129,10 @@ export function networkEvidence(record) {
       fields.networkType === "Data Center/Web Hosting/Transit"
     )
       fields.hosting = true;
+    if (provider === "X4BNet" && fields.vpn === false) {
+      delete fields.vpn;
+      fields.rangeMiss = true;
+    }
     if (Object.keys(fields).length) rows.push({ provider, ...fields });
   }
   return rows;
@@ -152,7 +156,11 @@ export function networkTags(rows) {
 export function signalConfidence(rows, key) {
   const sources = new Map();
   for (const row of rows)
-    if (typeof row[key] === "boolean") sources.set(row.provider, row[key]);
+    if (
+      typeof row[key] === "boolean" &&
+      !(key === "vpn" && row.provider === "X4BNet" && !row.vpn)
+    )
+      sources.set(row.provider, row[key]);
   const yes = [...sources.values()].filter(Boolean).length;
   const total = sources.size;
   return {
@@ -239,8 +247,12 @@ export function confidence(observations = {}) {
     relay: "Privacy relay",
     cloud: "Hosting",
   })) {
-    const values = rows
-      .map((row) => (field === "cc" ? countryCode(row[field]) : row[field]))
+    const values = Object.entries(observations)
+      .filter(
+        ([provider, row]) =>
+          !(field === "vpn" && provider === "X4BNet" && row.vpn === false),
+      )
+      .map(([, row]) => (field === "cc" ? countryCode(row[field]) : row[field]))
       .filter((v) => v != null && v !== "")
       .map((v) => String(v).trim().toLowerCase());
     if (values.length < 2) continue;
@@ -338,11 +350,17 @@ export function threatSummary({ hits = [], attempts = 0, known = false } = {}) {
   const operators = scanners
     .filter((h) => h.operator && !h.stale)
     .map((h) => h.operator);
+  const commercial = hits.filter((h) => h.feed === "Commercial" && !h.stale);
+  if (commercial.length)
+    labels.push(
+      "VPN network · " + commercial.map((h) => h.operator).join(" / "),
+    );
   const sum = hits.find((h) => h.feed === "IPsum");
   const drop = hits.find((h) => h.feed === "DROP");
   const risk = !!drop && !drop.stale;
   const listed = !!sum && !sum.stale;
-  const families = Number(scanner) + Number(risk || listed);
+  const families =
+    Number(scanner) + Number(risk || listed) + Number(!!commercial.length);
   if (scanner)
     labels.push(
       "Suspected automated scanning" +
@@ -363,7 +381,7 @@ export function threatSummary({ hits = [], attempts = 0, known = false } = {}) {
   // A named scanner range is more specific than a generic scanner list.
   // IPsum is an aggregate and can already contain DROP. Never add their scores.
   const confidence =
-    risk || operators.length
+    risk || operators.length || commercial.length
       ? "High"
       : scanner || (listed && sum.score >= 3)
         ? "Moderate"
@@ -394,7 +412,25 @@ export const feedCatalog = {
     "https://www.spamhaus.org/blocklists/do-not-route-or-peer/",
   ],
 };
+export const reviewProviders = [
+  "AbuseIPDB",
+  "ProxyCheck",
+  "ipapi.is",
+  "Tor",
+  "X4BNet",
+];
+export const reviewDefaults = {
+  commercialVPN: false,
+  reviewAuto: false,
+  reviewAlerts: false,
+  reviewServices: [],
+  reviewHigh: 24,
+  reviewDisputed: 48,
+  reviewRoutine: 168,
+  reviewDaily: 12,
+};
 export const defaults = {
+  ...reviewDefaults,
   feeds: [],
   feedAuto: true,
   feedHours: 24,
@@ -465,5 +501,106 @@ export function classify(e, recent, known, cfg) {
       hits.slice().sort((a, b) => b.points - a.points)[0]?.name ||
       "Invalid login",
     count: group.length,
+  };
+}
+// Keep network attribution separate from abuse. Lists can overlap and a miss
+// only says that a particular snapshot did not contain the address.
+export function vpnProfile(
+  observations = {},
+  threat = {},
+  now = Date.now(),
+  hours = 72,
+) {
+  const rows = [];
+  for (const [name, o] of Object.entries(observations)) {
+    if (typeof o?.vpn !== "boolean") continue;
+    const range = name === "X4BNet",
+      miss = range && !o.vpn;
+    const stale = !(
+      o.at > 0 &&
+      o.at <= now + 60000 &&
+      now - o.at <= Math.min(hours, range ? 24 : hours) * 3600000
+    );
+    const exit = name === "ipapi.is" && o.vpn && o.vpnKind === "exit_node";
+    const recent =
+      exit &&
+      o.vpnSeen > 0 &&
+      o.vpnSeen <= now + 60000 &&
+      now - o.vpnSeen <= hours * 3600000;
+    const infra = o.vpn && (range || o.vpnKind === "vpn_server");
+    const detail = miss
+      ? "No range match"
+      : !o.vpn
+        ? "Explicit negative"
+        : range
+          ? "Listed range"
+          : exit
+            ? recent
+              ? "Recent exit"
+              : "Exit · older or undated"
+            : infra
+              ? "Listed server"
+              : "VPN signal";
+    rows.push({
+      name,
+      at: o.at,
+      service: o.vpn ? o.privacyService : undefined,
+      seen: o.vpnSeen || o.privacySeen,
+      from: o.detectedFrom,
+      until: o.detectedUntil,
+      services: o.operatorServices,
+      stale,
+      detail,
+      vote: miss ? 0 : o.vpn ? 1 : -1,
+      recent,
+      infra,
+    });
+  }
+  for (const h of threat.hits || [])
+    if (h.feed === "Commercial")
+      rows.push({
+        name: h.operator,
+        service: h.operator,
+        at: h.at,
+        stale: h.stale,
+        detail: "Server list",
+        vote: 1,
+        infra: true,
+      });
+  const live = rows.filter((r) => !r.stale),
+    yes = live.filter((r) => r.vote === 1),
+    no = live.filter((r) => r.vote === -1);
+  const disputed = !!(yes.length && no.length),
+    exit = yes.some((r) => r.recent),
+    infra = yes.some((r) => r.infra);
+  const families = new Set(yes.map((r) => (r.infra ? "Lists" : r.name))).size;
+  const label = disputed
+    ? "VPN disputed"
+    : exit
+      ? "Known VPN exit"
+      : infra
+        ? "VPN provider infrastructure"
+        : yes.length
+          ? "Suspected VPN"
+          : "Insufficient evidence";
+  const reason = disputed
+    ? "Current checks disagree. Compare dates and detection types before drawing a conclusion."
+    : exit
+      ? "ipapi.is reports recent exit activity. This cannot identify the user."
+      : infra
+        ? "A listed server or range can host other traffic. Exit use is unconfirmed."
+        : yes.length
+          ? "A provider flagged the address without recent exit confirmation."
+          : rows.length
+            ? "No current positive signal. A missing list entry cannot rule out a VPN."
+            : "No comparable VPN checks have been recorded.";
+  return {
+    label,
+    reason,
+    disputed,
+    families,
+    rows,
+    positive: yes.length,
+    negative: no.length,
   };
 }

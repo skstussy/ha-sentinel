@@ -23,7 +23,7 @@ All screenshots use isolated simulated data. [Mobile](docs/mobile.png) · [Inter
 
 ![Midnight Sentinel with a local map and simulated alerts](docs/midnight.png)
 
-## Upgrading to 2.0.5
+## Upgrading to 2.0.6
 
 Back up Sentinel first. In Home Assistant, update **HA Sentinel** under **Settings → Apps** and update the companion separately in HACS. Restart Home Assistant after the HACS change. Open **System Health** in Sentinel to check both versions. Companion snapshots must be enabled for the version check. An older companion or a stale signal displays as unconfirmed.
 
@@ -32,6 +32,14 @@ Back up Sentinel first. In Home Assistant, update **HA Sentinel** under **Settin
 - **Investigation Centre** keeps the original evidence, decision history and notes for each source. Add known devices, network labels or IP and ASN watches. A device match never unblocks or trusts a source.
 - **Attack Map → Historical replay → Explore & compare** compares periods, filters the calendar and saves annotated replay positions on the current device.
 - **Notifications** offers a generic delivery test, mobile address masking, grouped alerts and optional first-seen and reputation alerts. External checks require explicit provider setup. [Privacy and operating details](sentinel/DOCS.md#investigation-centre)
+
+## VPN evidence and scheduled reviews
+
+- **Command Center → VPN disputes** opens cases where current provider answers disagree. **What’s changed** links to sources with new or removed listings, changed abuse scores or changed network evidence. These controls appear when there are results to review.
+- **Investigation Centre → Play checks** replays saved observations in time order. The radar counts current positive checks. Select a branch under **Network relationships** to compare sources. Device clues and recommendations leave access decisions to you.
+- In **Settings → Local threat feeds**, select **Commercial VPN server lists** to match ten public operator lists locally without keys. In **System Health**, check coverage and the next permitted refresh. Earlier ban dates may have no snapshot. A listed server alone cannot establish that a login used a VPN.
+- **Settings → Scheduled ban reviews** is optional. Enable only the services you want, choose Active mode for automated checks, set your intervals and daily address budget, then save. The default is 12 addresses per rolling 24 hours. Checks share existing caches, rate limits and cooldowns. [Review intervals, evidence and privacy](sentinel/DOCS.md#vpn-evidence-and-scheduled-reviews)
+- The interface follows Home Assistant by default. Choose **Midnight Sentinel**, reduced motion or low resource mode in Appearance.
 
 ## Local threat feeds
 

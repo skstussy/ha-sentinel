@@ -1,3 +1,4 @@
+import { ReviewSettings } from "./Evidence";
 import React, { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -61,6 +62,7 @@ import "./style.css";
 import "./themes.css";
 import "./command.css";
 import "./studio.css";
+import "./evidence.css";
 import { Centre } from "./Centre";
 import { IPTools } from "./IPTools";
 import { FeedSettings } from "./Threats";
@@ -698,6 +700,7 @@ function App() {
         )}
         {page === 13 && (
           <Centre
+            initialVPN={!!filter.vpn}
             initial={filter.sourceIp}
             masked={p.mask || p.privacy}
             {...{ state, action, go, api }}
@@ -774,6 +777,7 @@ function App() {
         )}
         {page === 5 && !demo && (
           <BanReview
+            state={state}
             bans={state.bans}
             initialIp={filter.review}
             {...{ config, action, go }}
@@ -1843,6 +1847,7 @@ function SettingsForm({ page, config, health, demo, action, usage }) {
             3650,
           )}
           <FeedSettings config={c} change={change} demo={demo} />
+          <ReviewSettings config={c} change={change} demo={demo} />
           <h3>Intelligence providers</h3>
           {field(
             "staleHours",

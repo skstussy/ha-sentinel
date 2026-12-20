@@ -1,3 +1,4 @@
+import { Guide, Signals } from "./Evidence";
 import { SourceEvidence } from "./ui";
 import React, { useState } from "react";
 import { ScanSearch } from "lucide-react";
@@ -110,6 +111,7 @@ function Evidence({ review }) {
 }
 
 export function BanReview({
+  state,
   bans,
   config,
   action,
@@ -256,6 +258,8 @@ export function BanReview({
           {review && !masked && (
             <>
               <SourceEvidence detail record={{ ip, review }} />
+              <Signals compact profile={state.profiles?.[ip]} />
+              <Guide {...{ state, ip, banned }} />
               <Evidence review={review} />
               <button className="btn" onClick={() => go(4, { sourceIp: ip })}>
                 Compare device activity

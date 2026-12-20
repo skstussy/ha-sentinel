@@ -1,3 +1,12 @@
+# 2.0.6
+
+- Compare recent VPN exits, server infrastructure, suspected VPNs and disputed results separately from abuse confidence. A missing X4BNet range now counts as unknown. See ipapi.is detection types and ProxyCheck activity dates when supplied.
+- Add optional local matching against ten commercial VPN server lists. Historical comparisons use validated snapshots from before the recorded ban or latest failure, with gaps shown explicitly.
+- Open VPN disputes and changed observations from Command Center. Replay provider checks, explore shared network and client attributes, and review device evidence before lifting a ban. The dashboard adds an animated evidence radar, globe trails, hourly activity and quota gauges.
+- Schedule optional reviews of previously investigated HA bans with configurable intervals, a rolling daily address budget, cache reuse, provider cooldowns and quiet-hour-aware change notifications. These features never change access or login statistics.
+
+Back up before updating. Update the monitoring app under Settings → Apps and the companion in HACS, then restart Home Assistant for the companion. Verify both versions in System Health. New downloads, scheduling and change alerts start off. Home Assistant remains the default theme and Midnight Sentinel stays selectable.
+
 # 2.0.5
 
 - Add four optional keyless feeds for local matching. OpenFilters and MISP identify scanner ranges, IPsum shows list counts and Spamhaus DROP flags high-risk networks.

@@ -38,6 +38,24 @@ function verdict(provider, row) {
     )
       fields[k] = v;
   }
+  if (provider === "ipapi.is" && fields.vpn) {
+    if (["exit_node", "vpn_server"].includes(row.vpnKind))
+      fields.vpnKind = row.vpnKind;
+    if (
+      Number.isSafeInteger(row.vpnSeen) &&
+      row.vpnSeen > 0 &&
+      row.vpnSeen <= row.at + 60000
+    )
+      fields.vpnSeen = row.vpnSeen;
+  }
+  if (provider === "ProxyCheck" && Object.keys(fields).length)
+    for (const k of ["detectedFrom", "detectedUntil"])
+      if (
+        Number.isSafeInteger(row[k]) &&
+        row[k] > 0 &&
+        row[k] <= row.at + 60000
+      )
+        fields[k] = row[k];
   if (provider === "ExoneraTor") {
     if (
       typeof fields.historicalRelay !== "boolean" ||
@@ -147,7 +165,7 @@ export function database(
       };
   }
   let onVerdict;
-  function remember(address, observations) {
+  function remember(address, observations, { silent = false } = {}) {
     if (!observations || demo || addressKind(address) !== "public") return;
     for (const [provider, row] of Object.entries(observations)) {
       const fields = verdict(provider, row);
@@ -156,7 +174,8 @@ export function database(
           saveSignal.run(address, provider, row.at, JSON.stringify(fields))
             .changes
         )
-          onVerdict?.(address, provider, { ...fields, at: row.at });
+          if (!silent)
+            onVerdict?.(address, provider, { ...fields, at: row.at });
     }
   }
   function purge() {
@@ -480,6 +499,7 @@ export function database(
     action,
     purge,
     policy,
+    protectedSource: (address) => matches(address, protectedRanges),
     record,
     enrich,
     sensors,

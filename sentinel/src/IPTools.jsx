@@ -1,3 +1,4 @@
+import { ToolSignals } from "./Evidence";
 import React, { useState, useEffect, useRef } from "react";
 import {
   Telescope,
@@ -104,6 +105,7 @@ function Privacy({ r, state }) {
       <h2>
         <ShieldCheck /> Network privacy
       </h2>
+      <ToolSignals r={r} state={state} />
       <div className="privacyMatrix">
         {["vpn", "proxy", "residentialProxy", "relay", "tor", "hosting"].map(
           (k) => {

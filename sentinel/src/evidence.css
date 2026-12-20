@@ -1,0 +1,431 @@
+.evBrief {
+  padding: 0 12px;
+  border-left: 2px solid var(--accent);
+}
+.evBrief p {
+  margin: 4px 0;
+}
+.evCase,
+.evChanges,
+.evSignals,
+.evLinks,
+.evChecks,
+.evGuide,
+.evSchedule {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  font-size: 14px;
+  color: var(--ink);
+  container-type: inline-size;
+}
+.evSignals,
+.evLinks,
+.evChecks,
+.evGuide,
+.evSchedule,
+.evChanges {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--card);
+}
+.evCase small,
+.evChanges small,
+.evSignals small,
+.evGuide small,
+.evSchedule small {
+  display: block;
+  color: var(--subtle);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.evIdentity,
+.evHero,
+.evGuide,
+.evSchedule,
+.evChanges,
+.evFrame,
+.evChecks > div,
+.evLinks h3,
+.reviewSettings h3,
+.evDispute {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.evIdentity,
+.evChanges,
+.evChecks > div {
+  flex-wrap: wrap;
+}
+.evIdentity svg,
+.evGuide svg,
+.evSchedule svg,
+.evLinks svg,
+.evChecks svg {
+  color: var(--accent);
+  flex: none;
+}
+.evIdentity span {
+  margin-left: auto;
+  border: 1px solid var(--line);
+  background: var(--touch);
+  padding: 5px 11px;
+  border-radius: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.evSignals {
+  --glow: var(--accent);
+  overflow: hidden;
+}
+.evSignals[data-alert="true"] {
+  --glow: #ed9824;
+}
+.evHero {
+  padding: clamp(16px, 3cqw, 26px);
+  justify-content: space-between;
+  background:
+    radial-gradient(
+      ellipse at 89% 55%,
+      color-mix(in srgb, var(--glow) 17%, transparent),
+      transparent 53%
+    ),
+    linear-gradient(119deg, var(--touch), transparent);
+}
+.evHero > div {
+  flex: 1;
+  min-width: 0;
+}
+.evHero small:first-child {
+  color: var(--subtle);
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+}
+.evHero h3 {
+  padding: 0;
+  border: none;
+  display: block;
+  font-size: clamp(21px, 4.7cqw, 34px);
+  letter-spacing: -0.035em;
+  line-height: 1.13;
+  margin: 10px 0;
+}
+.opsCard .evHero p {
+  font-size: 14px;
+  margin: 0 0 10px;
+  color: var(--subtle);
+}
+.evRadar {
+  height: auto;
+  aspect-ratio: 1;
+  width: 32%;
+  max-width: 186px;
+  flex: none;
+  color: var(--glow);
+  filter: drop-shadow(
+    0 0 12px color-mix(in srgb, var(--glow) 34%, transparent)
+  );
+}
+.evRow {
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 9px 1fr 1fr;
+  align-items: center;
+  padding: 12px 18px;
+  transition: background 0.2s;
+}
+.evRow i {
+  color: var(--sub);
+  width: 8px;
+  height: 8px;
+  border-radius: 100%;
+  background: currentColor;
+  box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 13%, transparent);
+}
+.evRow i[data-vote="1"] {
+  color: var(--accent);
+}
+.evRow i[data-vote="-1"] {
+  color: #e39324;
+}
+.evRow div:last-child {
+  text-align: right;
+}
+.evGuide,
+.evSchedule,
+.evChecks,
+.evLinks {
+  padding: 16px;
+}
+.evGuide,
+.evSchedule {
+  background: var(--touch);
+  align-items: flex-start;
+}
+.evChecks input[type="range"] {
+  accent-color: var(--accent);
+  padding: 0;
+  min-height: 34px;
+  cursor: pointer;
+}
+.evChecks button,
+.evFrame small {
+  margin-left: auto;
+}
+.evFrame {
+  border-left: 3px solid var(--accent);
+  padding: 9px 12px;
+  background: var(--surface);
+  border-radius: 4px;
+  margin-bottom: 6px;
+}
+.evLinks h3 {
+  margin: 0 0 6px;
+}
+.evBranches {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr 1fr;
+  align-items: center;
+  gap: 26px;
+  margin-top: 18px;
+}
+.evBranches > div {
+  display: grid;
+  gap: 8px;
+  max-height: 235px;
+  overflow: auto;
+  position: relative;
+  padding-left: 14px;
+  border-left: 1px solid var(--accent);
+}
+.evBranches > b,
+.evBranches button,
+.evDispute,
+.evChanges details button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  position: relative;
+  min-width: 0;
+  padding: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: inherit;
+  border-radius: 10px;
+  font-size: 13px;
+  min-height: 42px;
+  text-align: left;
+  transition:
+    background 0.2s,
+    border-color 0.2s;
+}
+.evBranches button::before,
+.evBranches > b::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: -15px;
+  top: 50%;
+  width: 14px;
+  border-top: 1px solid var(--accent);
+}
+.evBranches > b::after {
+  inset-inline-start: 100%;
+  width: 27px;
+}
+.evBranches button[aria-pressed="true"],
+.evBranches button:hover,
+.evDispute:hover,
+.evChanges details button:hover,
+.evFilter[aria-pressed="true"],
+.evRow:hover {
+  background: var(--touch);
+  border-color: var(--accent);
+}
+.evBranches button strong {
+  font-variant-numeric: tabular-nums;
+}
+.evChanges {
+  padding: 9px 14px;
+  align-items: baseline;
+  margin: 10px 0;
+}
+.evDispute {
+  border-left: 3px solid #e9992c;
+  font-weight: 650;
+}
+.evChanges details {
+  flex: 1 1 230px;
+  min-width: 0;
+}
+.evChanges summary {
+  cursor: pointer;
+  padding: 7px 0;
+}
+.evChanges summary span {
+  color: var(--subtle);
+  margin-left: 10px;
+}
+.evChanges details > div {
+  max-height: 260px;
+  display: grid;
+  overflow: auto;
+  gap: 5px;
+}
+.evChanges details button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr 18px;
+}
+.evQuota {
+  display: block;
+  height: 11px;
+  width: min(100%, 235px);
+  margin-bottom: 6px;
+}
+.evQuota::-webkit-meter-optimum-value {
+  background: var(--accent);
+}
+.evTag {
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.evTag[data-alert="true"] {
+  border-left: 2px solid #ed9824;
+  padding-left: 6px;
+}
+.caseGrid .caseList .row2 {
+  border-left: 3px solid transparent;
+  transition:
+    background 0.2s,
+    border-color 0.2s;
+}
+.caseGrid .caseList .row2[aria-pressed="true"] {
+  border-left-color: var(--accent);
+  background: var(--touch);
+}
+.reviewSettings label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+}
+.reviewSettings input[type="checkbox"] {
+  width: auto;
+}
+.opsStat {
+  position: relative;
+  container-type: inline-size;
+}
+.evSpark {
+  height: auto;
+  position: absolute;
+  right: 12px;
+  top: 38%;
+  width: 35%;
+  max-width: 100px;
+  fill: var(--accent);
+}
+.atlas.sphere .atmosphere {
+  filter: drop-shadow(0 0 8px #47c1f995) drop-shadow(0 0 32px #1974aa75);
+}
+@keyframes evSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes evReveal {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+}
+@keyframes evTravel {
+  from {
+    stroke-dashoffset: var(--offset);
+  }
+  to {
+    stroke-dashoffset: calc(var(--offset) - 100);
+  }
+}
+@keyframes evFlare {
+  from {
+    filter: brightness(1.5);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-calm="true"]) .evSweep {
+    transform-origin: 100px 100px;
+    animation: evSpin 9s linear infinite;
+  }
+  html:not([data-calm="true"])
+    :is(
+      .evFrame,
+      .evCase,
+      .evChanges details[open] > div,
+      .evBranches > div button,
+      .evSpark
+    ) {
+    animation: evReveal 0.25s ease-out;
+  }
+  html:not([data-calm="true"]) .evTail {
+    animation-name: evTravel;
+  }
+  html:not([data-calm="true"]) .clusterPin circle:first-of-type {
+    animation: evFlare 0.32s ease-out;
+  }
+}
+html[data-calm="true"] :is(.evTail, .evSweep) {
+  display: none;
+}
+html[data-calm="true"] :is(.evRadar, .atlas.sphere .atmosphere) {
+  filter: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .evTail,
+  .evSweep {
+    display: none;
+  }
+}
+@container (max-width:500px) {
+  .evBranches {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .evBranches > b::after {
+    display: none;
+  }
+  .evBranches > div {
+    max-height: 144px;
+  }
+  .evFrame small {
+    width: 100%;
+  }
+}
+@container (max-width:380px) {
+  .evHero {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+  .evRadar {
+    width: 112px;
+    grid-row: 1;
+    justify-self: center;
+  }
+  .evRow {
+    grid-template-columns: 9px 1fr;
+    gap: 5px 12px;
+  }
+  .evRow div:last-child {
+    grid-column: 2;
+    text-align: left;
+  }
+}
+@container (max-width:160px) {
+  .evSpark {
+    display: none;
+  }
+}

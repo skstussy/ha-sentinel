@@ -256,10 +256,16 @@ export function ipTools(
     // remains. Never attach it to a newer observation or renew the cache.
     for (const { provider, origin: source, ...obs } of retained)
       if (
-        source &&
-        ["IPinfo", "ProxyCheck", "ipapi.is", "X4BNet", "Tor"].includes(provider)
+        [
+          "AbuseIPDB",
+          "IPinfo",
+          "ProxyCheck",
+          "ipapi.is",
+          "X4BNet",
+          "Tor",
+        ].includes(provider)
       )
-        add(provider, obs, source);
+        add(provider, obs, source || "Retained");
     const asn =
       providerNames.map((p) => observations[p]?.asn).find(Boolean) ||
       rows[0]?.asn;

@@ -1206,11 +1206,17 @@ test("keyless feed settings, manual cooldown, offline investigation and mobile h
     await p.getByText("API keys and free plans").click();
     await expect(p.locator(".keyGuide a")).toHaveCount(7);
     await expect(p.locator(".keyGuide")).toContainText("proxy_key");
+    await expect(
+      p.getByLabel("Automatically recheck reviewed public bans"),
+    ).not.toBeChecked();
+    await expect(p.getByLabel("Commercial VPN server lists")).not.toBeChecked();
+    await p.getByLabel("Addresses per 24h").fill("5");
     await p.getByLabel("MISP Warning Lists").check();
     await p.getByLabel("Automatically refresh selected feeds").uncheck();
     await p.getByLabel("Feed refresh interval").fill("36");
     await p.getByText("Save changes", { exact: true }).click();
     await expect.poll(() => app.store.config.feedHours).toBe(36);
+    expect(app.store.config.reviewDaily).toBe(5);
     await p.getByTitle("System Health", { exact: true }).click();
     expect(requests).toEqual([]);
     const run = p.getByRole("button", { name: "Refresh due feeds" });
@@ -1290,4 +1296,79 @@ test("current intelligence in clusters, case filters and replay stays separate f
   await p.getByTitle("Screenshot privacy").click();
   await expect(p.locator(".replay .intelRing")).toHaveCount(0);
   await expect(p.locator(".replay")).not.toContainText("Shodan");
+});
+
+test("VPN disputes, evidence playback, related sources, reduced motion and privacy", async ({
+  page: p,
+}) => {
+  const at = Date.now() - 5000;
+  const { vpnProfile } = await import("../shared.mjs");
+  const signals = {
+    "ipapi.is": {
+      vpn: true,
+      vpnKind: "vpn_server",
+      privacyService: "Example VPN",
+      at,
+    },
+    ProxyCheck: { vpn: false, at: at + 1 },
+    X4BNet: { vpn: false, at: at + 2 },
+  };
+  const profile = { ...vpnProfile(signals), abuse: 8, abuseAt: at };
+  const profiles = Object.fromEntries(
+    [1, 2, 3, 4].map((i) => ["192.0.2." + i, profile]),
+  );
+  const updates = [
+    {
+      ip: "192.0.2.1",
+      name: "ProxyCheck",
+      label: "VPN",
+      at,
+      from: "Detected",
+      to: "Negative",
+    },
+  ];
+  await loadReviews(
+    p,
+    12,
+    (items) => {
+      for (const b of items.slice(0, 4))
+        for (const [name, evidence] of Object.entries(signals))
+          b.review[name] = { evidence, checked: evidence.at, status: "Cached" };
+    },
+    { profiles, updates },
+  );
+  await p.locator(".evChanges summary").click();
+  await expect(p.locator(".evChanges")).toContainText("Detected → Negative");
+  await p.getByTitle("Screenshot privacy").click();
+  await expect(p.locator(".evChanges")).toHaveCount(0);
+  await p.getByTitle("Screenshot privacy").click();
+  await p.getByRole("button", { name: "4 VPN disputes" }).click();
+  await expect(p.locator(".caseList button")).toHaveCount(4);
+  await expect(p.locator(".evHero")).toContainText("VPN disputed");
+  await expect(p.locator(".evSignals")).toContainText("No range match");
+  await expect(p.locator(".evGuide")).toContainText("Ownership unconfirmed");
+  expect((await p.locator(".evRadar").boundingBox()).height).toBeGreaterThan(
+    110,
+  );
+  await p.getByRole("button", { name: "Play checks" }).click();
+  await expect(p.locator(".evFrame")).toContainText("HA ban");
+  await p.getByRole("button", { name: "Pause checks" }).click();
+  await p.getByLabel("Evidence checkpoint").press("End");
+  await expect(p.locator(".evFrame")).toContainText("No range match");
+  await p
+    .locator(".evBranches")
+    .getByText("192.0.2.2", { exact: true })
+    .click();
+  await expect(p.locator(".caseGrid article h2").first()).toContainText(
+    "192.0.2.2",
+  );
+  await p.emulateMedia({ reducedMotion: "reduce" });
+  await expect(p.locator(".evSweep")).toBeHidden();
+  await p.setViewportSize({ width: 360, height: 780 });
+  expect(
+    await p.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+  ).toBeLessThanOrEqual(1);
+  await p.setViewportSize({ width: 1440, height: 960 });
+  await p.getByTitle("Screenshot privacy").click();
+  await expect(p.locator(".evCase")).toHaveCount(0);
 });

@@ -52,6 +52,28 @@ export function FeedSettings({ config: c, change, demo }) {
         scores.
       </p>
       <div className="feedOptions">
+        <div>
+          <label>
+            <input
+              type="checkbox"
+              disabled={demo}
+              checked={!!c.commercialVPN}
+              onChange={(e) => change("commercialVPN", e.target.checked)}
+            />
+            Commercial VPN server lists
+          </label>
+          <small>
+            Ten operator lists · local comparisons and up to 90 days of history.
+            Server membership cannot establish exit use.{" "}
+            <a
+              target="_blank"
+              rel="noreferrer"
+              href="https://github.com/Joe12387/open-source-vpn-ip-lists"
+            >
+              Source
+            </a>
+          </small>
+        </div>
         {Object.entries(feedCatalog).map(([key, [name, description, url]]) => (
           <div key={key}>
             <label>
@@ -269,7 +291,7 @@ export function ThreatEvidence({ record, detail, saved }) {
           )}
           {info.hits.map((h) => (
             <small key={h.operator || h.feed}>
-              {feedCatalog[h.feed][0]} {h.operator} ·{" "}
+              {feedCatalog[h.feed]?.[0] || "VPN network"} {h.operator} ·{" "}
               {h.stale ? "Stale · " : ""}
               {stamp(h.at)}
             </small>
@@ -321,7 +343,13 @@ export function mapSignals(point, ctx) {
         ...networkEvidence(member.latest),
         ...(ctx?.index.get(ip) || []),
       ];
-      if (rows.some((row) => row.vpn)) marks.push(1);
+      if (
+        rows.some((row) => row.vpn) ||
+        ctx?.threats?.[ip]?.hits?.some(
+          (h) => !h.stale && h.feed === "Commercial",
+        )
+      )
+        marks.push(1);
       if (rows.some((row) => row.proxy || row.residentialProxy)) marks.push(2);
       ctx?.markers.set(member.latest, marks);
     }

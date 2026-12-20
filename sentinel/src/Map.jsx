@@ -194,8 +194,8 @@ export function World({
       last = 0,
       elapsed = 0;
     function frame(t) {
-      if (!last) last = t - 42;
-      if (t - last >= 40) {
+      if (!last) last = t - 32;
+      if (t - last >= (route ? 16 : 30)) {
         elapsed += Math.min(100, t - last);
         last = t;
         if (route) {
@@ -699,6 +699,24 @@ export function World({
             </defs>
             {globe ? (
               <>
+                {!p.eco && (
+                  <g
+                    pointerEvents="none"
+                    aria-hidden="true"
+                    className="evStars"
+                  >
+                    {Array.from({ length: 160 }, (_, i) => (
+                      <circle
+                        key={i}
+                        cx={(i * 983.17) % 1000}
+                        cy={(i * i * 31.7) % 420}
+                        r={0.42 + (i % 5) * 0.14}
+                        fill="#b7e6ff"
+                        opacity={0.28 + (i % 6) * 0.1}
+                      />
+                    ))}
+                  </g>
+                )}
                 <circle
                   cx="500"
                   cy="210"
@@ -835,7 +853,26 @@ export function World({
                       stroke={color}
                       pointerEvents="none"
                     >
-                      <path d={d} strokeWidth={r * 1.4} opacity=".61" />
+                      <path d={d} strokeWidth={r * 1.4} opacity=".48" />
+                      {!p.eco &&
+                        [0.14, 0.32].map((opacity, j) => (
+                          <path
+                            key={j}
+                            d={d}
+                            pathLength={100}
+                            strokeWidth={(4 - j) * r}
+                            strokeLinecap="round"
+                            strokeDasharray={j ? "10 90" : "16 84"}
+                            opacity={opacity}
+                            className="trail evTail"
+                            style={{
+                              animationDelay: -i * 0.57 + "s",
+                              animationDuration:
+                                (3 + (i % 4)) / (p.speed || 1) + "s",
+                              "--offset": j ? 4 : 10,
+                            }}
+                          />
+                        ))}
                       <path
                         d={d}
                         pathLength={100}
