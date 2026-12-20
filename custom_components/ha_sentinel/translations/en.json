@@ -1,1 +1,42 @@
-{"config":{"step":{"user":{"title":"Connect HA Sentinel","description":"Enable HACS companion snapshots in the app's Notifications page. The sensors will become available after the first local snapshot."}},"abort":{"already_configured":"HA Sentinel is already configured."}}}
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect HA Sentinel",
+        "description": "Enable HACS companion snapshots in the app's Notifications page. The sensors will become available after the first local snapshot."
+      }
+    },
+    "abort": {
+      "already_configured": "HA Sentinel is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Remove one Home Assistant ban",
+        "description": "Select a verified device address. Fix saved credentials before unbanning. This does not remove a separate proxy block.",
+        "data": {
+          "address": "Banned IP address"
+        }
+      },
+      "confirm": {
+        "title": "Unban {address}?",
+        "description": "This removes only {address} from ip_bans.yaml. All devices sharing this IP can try signing in again after you restart Home Assistant. Automatic banning stays enabled. No restart will be triggered here.",
+        "data": {
+          "confirm": "I verified this address and want to remove this ban"
+        }
+      }
+    },
+    "error": {
+      "confirm_required": "Confirm the selected address or cancel."
+    },
+    "abort": {
+      "no_bans": "No Home Assistant IP bans were found.",
+      "unsupported": "Cannot safely read this ban file. Review ip_bans.yaml manually.",
+      "changed": "The file changed or could not be safely updated. Reopen the list and verify the address."
+    },
+    "create_entry": {
+      "default": "Ban removed from the file. Restart Home Assistant to apply the change."
+    }
+  }
+}

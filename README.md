@@ -47,6 +47,12 @@ Start with **GeoLite2** to look up a public address locally. City gives an appro
 
 **Test without adding a failed login.** Open **IP Intelligence → Isolated test mode**, pick a scenario and run it. The simulation stays in the browser. To remove a previously recorded test from the totals, open its event and choose **Archive test**. Only documentation addresses are eligible. [Restore and retention details](sentinel/DOCS.md#exclude-a-test-from-monitoring)
 
+## Investigate existing bans
+
+On first use in live mode, choose **Review existing bans** on Overview or open **Blocklist** at any time. Enable your preferred providers in Settings first. Select any external services you want to use for this import, then choose **Import and investigate**. Expand an IP to see the ban time, current network details and provider results. Missing times stay unknown. Bans do not become simulated failed logins.
+
+To unblock a verified device, correct its saved password first. For a proxy block, choose **Blocklist → Unblock → Confirm**. For a Home Assistant ban, update the HACS companion to 1.7.0 or later and restart Home Assistant to load it. Go to **Settings → Devices & services → HA Sentinel → Configure**, select the IP and confirm. Restart Home Assistant to apply the change. [Ban investigations and recovery](sentinel/DOCS.md#review-and-remove-bans)
+
 ## Test a provider
 
 Open the live app and go to **Settings → Intelligence providers**. Enable the provider you want to use, save changes, then select **Test Provider** on its row. For services that need a key, enter it in the HA app configuration and restart Sentinel first. Enabling a remote provider also permits lookups for future public source IPs.
@@ -62,7 +68,7 @@ Open **Settings → Request limits** in the Sentinel app, expand a provider, set
 - Choose a period, select a map marker, inspect the underlying scores and review related events. Click the sliders above Overview to reorder, hide or resize widgets. The fullscreen button hides the sidebar. Use Ctrl/Cmd+K to search.
 - Use **Incidents** to assign a group, record findings, resolve failures or mark false positives. Compare IPs and provider reports in **IP Intelligence**. GeoIP estimates network origins only. Failed requests may be caused by expired tokens or misconfigured clients.
 - Select **Activity Log** for administrator and monitoring diagnostics. **Reports** includes print, JSON and full NDJSON archive options. Enable screenshot privacy before sharing a view, then verify the result manually. Never share live exports publicly.
-- Blocking is a manual, confirmed decision for a connected reverse proxy. HA-native bans are read-only. Keep a separate direct recovery route. No active probing or retaliation is performed.
+- Blocking is a manual, confirmed decision for a connected reverse proxy. The app reads native bans. Only the separate companion configuration flow can remove a selected HA ban. Keep a separate direct recovery route. No active probing or retaliation is performed.
 
 ## Review the demo
 

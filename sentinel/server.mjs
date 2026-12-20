@@ -220,7 +220,7 @@ export async function makeApp(env = process.env, args = process.argv) {
         instance,
         revisions.get().n,
         health,
-        live?.native,
+        live?.reviews.progress(),
         Math.floor(Date.now() / 60000),
       ]),
     ).toString("hex");
@@ -228,6 +228,7 @@ export async function makeApp(env = process.env, args = process.argv) {
     res.json({
       ...store.state(health, live?.native),
       usage: live?.usage(),
+      bans: live?.reviews.state(),
       rev,
     });
   });
@@ -253,6 +254,16 @@ export async function makeApp(env = process.env, args = process.argv) {
     res.end();
   });
   app.post("/api/action", async (req, res) => {
+    if (["import-bans", "cancel-import"].includes(req.body?.action)) {
+      if (!live) return res.status(400).json({ error: "Live mode required." });
+      if (req.body.action === "cancel-import") live.reviews.cancel();
+      else {
+        const error = live.reviews.start(req.body);
+        if (error) return res.status(400).json({ error });
+      }
+      store.audit(req.actor, req.body.action);
+      return res.json({ ok: true });
+    }
     if (req.body?.action === "test-provider") {
       if (!live)
         return res.status(400).json({ error: "Disabled in demo mode." });

@@ -169,9 +169,15 @@ test("local IP investigation, diagnostics and private report", async ({
   const { once } = await import("node:events");
   const { makeApp } = await import("../server.mjs");
   const root = mkdtempSync(join(tmpdir(), "sentinel-offline-"));
+  const { writeFileSync } = await import("node:fs");
+  const bans = join(root, "ip_bans.yaml");
+  const contents =
+    "89.160.20.128:\n  banned_at: 2025-02-01T01:02:03Z\n192.0.2.9: {}\n";
+  writeFileSync(bans, contents);
   const env = {
     ADMIN_PASSWORD: "test-only-password-1234",
     DATA_DIR: root,
+    HA_BAN_FILE: bans,
     GEOLITE_CITY: join(process.env.TEST_MMDB_DIR, "GeoIP2-City-Test.mmdb"),
     GEOLITE_ASN: join(process.env.TEST_MMDB_DIR, "GeoLite2-ASN-Test.mmdb"),
   };
@@ -207,6 +213,33 @@ test("local IP investigation, diagnostics and private report", async ({
     await expect(p.locator(".providerStatus").first()).toContainText(
       /City .* · ASN /,
     );
+    expect(app.store.sensors().failed_logins).toBe(1);
+    await p.locator("nav").getByText("Overview").click();
+    await p.getByText("Review existing bans").click();
+    await expect(p.locator(".banReview")).toContainText("2 listed · 1 public");
+    await expect(p.locator(".banReview")).toContainText("unknown time");
+    await p.getByText("Import and investigate 1 IP", { exact: true }).click();
+    await expect
+      .poll(
+        () =>
+          app.store.db.prepare("SELECT count(*) n FROM ban_reviews").get().n,
+      )
+      .toBe(1);
+    await p.getByTitle("Refresh data").click();
+    await p
+      .locator(".banReview summary")
+      .filter({ hasText: "89.160.20.128" })
+      .click();
+    await expect(p.locator(".banEvidence")).toContainText("Linköping");
+    await expect(p.locator(".banEvidence")).toContainText("AS29518");
+    await p
+      .getByText("Unban in Home Assistant")
+      .filter({ visible: true })
+      .click();
+    await expect(p.locator(".unban[open]")).toContainText(
+      "Restart Home Assistant",
+    );
+    expect(readFileSync(bans, "utf8")).toBe(contents);
     expect(app.store.sensors().failed_logins).toBe(1);
     await p.locator("nav").getByText("Overview").click();
     await p.locator(".feed .event").first().click();

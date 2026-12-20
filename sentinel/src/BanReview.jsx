@@ -1,0 +1,204 @@
+import React, { useState } from "react";
+import { ScanSearch } from "lucide-react";
+import { Mask } from "./Customize";
+
+const date = (t) => (t == null ? "Unknown" : new Date(t).toLocaleString());
+
+function Evidence({ review }) {
+  return Object.entries(review).map(([name, { status, evidence, checked }]) => {
+    const e = evidence || {};
+    const location = [e.city, e.region, e.cc].filter(Boolean).join(", ");
+    const fields = [
+      location,
+      e.asn && "AS" + e.asn,
+      e.org,
+      e.isp,
+      e.owner,
+      e.networkType,
+      e.host,
+      e.activity,
+      e.tor != null && (e.tor ? "Tor exit" : "No Tor signal"),
+      e.abuse != null && "Abuse confidence " + e.abuse + "%",
+      e.reports != null && e.reports + " reports",
+      e.malicious != null && e.malicious + " malicious detections",
+      e.noise != null && (e.noise ? "Scanner observed" : "No scanner signal"),
+    ].filter(Boolean);
+    return (
+      <div className="banEvidence" key={name}>
+        <strong>{name}</strong> · {status}
+        {fields.length > 0 && <div>{fields.join(" · ")}</div>}
+        <small>
+          {e.at ? "Evidence from " + date(e.at) : "Checked " + date(checked)}
+        </small>
+      </div>
+    );
+  });
+}
+
+export function BanReview({ bans, config, action, go, ingress, masked }) {
+  const [remote, select] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [search, setSearch] = useState("");
+  if (!bans?.items.length) return null;
+  const enabled = config.providers;
+  const selected = enabled.filter(
+    (name) => name === "GeoLite2" || remote.includes(name),
+  );
+  const eligible = bans.items.filter((item) => item.eligible).length;
+  const reviewed = bans.items.filter((item) => item.review).length;
+  const running = !!bans.remaining;
+  const items = bans.items.filter(
+    (item) => masked || item.ip.includes(search.trim().toLowerCase()),
+  );
+  async function start() {
+    setBusy(true);
+    try {
+      if (
+        await action("import-bans", {
+          revision: bans.revision,
+          providers: selected,
+        })
+      )
+        select([]);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="card padded banReview">
+      <h2>Home Assistant bans</h2>
+      <p>
+        {bans.items.length} listed · {eligible} public · {reviewed} checked
+      </p>
+      <p>
+        Import existing bans for investigation without adding login attempts.
+        Ban times come from Home Assistant. Results describe the network today.
+      </p>
+      {!running && eligible > 0 && (
+        <>
+          {enabled.includes("GeoLite2") && <p>GeoLite2 runs locally.</p>}
+          {!!enabled.filter((n) => n !== "GeoLite2").length && (
+            <fieldset>
+              <legend>Optional external checks</legend>
+              <p>
+                Selected services receive the public IPs. Tor downloads a list.
+                Saved limits and caching apply.
+              </p>
+              {enabled
+                .filter((n) => n !== "GeoLite2")
+                .map((name) => (
+                  <label key={name}>
+                    <input
+                      type="checkbox"
+                      checked={remote.includes(name)}
+                      onChange={(e) =>
+                        select(
+                          e.target.checked
+                            ? [...remote, name]
+                            : remote.filter((n) => n !== name),
+                        )
+                      }
+                    />
+                    {name}
+                  </label>
+                ))}
+            </fieldset>
+          )}
+          <div className="row">
+            <button
+              className="primary"
+              disabled={!selected.length || busy}
+              onClick={start}
+            >
+              <ScanSearch />
+              Import and investigate {eligible} {eligible === 1 ? "IP" : "IPs"}
+            </button>
+            <button className="btn" onClick={() => go(9)}>
+              Provider settings
+            </button>
+          </div>
+          {!selected.length && (
+            <p>Select a service or enable GeoLite2 in Settings first.</p>
+          )}
+        </>
+      )}
+      {running && (
+        <div className="row">
+          <span role="status">
+            {bans.remaining} remaining{" "}
+            {bans.retryAt > Date.now() &&
+              " · Waiting for quota until " + date(bans.retryAt)}
+          </span>
+          <button className="btn" onClick={() => action("cancel-import")}>
+            Stop investigation
+          </button>
+        </div>
+      )}
+      {!masked && (
+        <input
+          type="search"
+          placeholder="Find banned IP"
+          aria-label="Find banned IP"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+      )}
+      {items.map(({ ip, banned, eligible, review }) => (
+        <details key={ip}>
+          <summary>
+            <Mask>{ip}</Mask> · Banned{" "}
+            {banned == null ? "at an unknown time" : date(banned)}
+            <small>
+              {!eligible
+                ? "Local or reserved · skipped"
+                : review
+                  ? Object.entries(review)
+                      .map(([name, r]) => name + " · " + r.status)
+                      .join(" / ")
+                  : "Awaiting investigation"}
+            </small>
+          </summary>
+          {review && !masked && <Evidence review={review} />}
+          {masked && (
+            <p>Turn off masking to inspect evidence or review a ban.</p>
+          )}
+          <button
+            className="btn"
+            disabled={masked}
+            onClick={() => go(3, { ip, exact: ip })}
+          >
+            View Sentinel events
+          </button>
+          {!masked && (
+            <details className="unban">
+              <summary>Unban in Home Assistant</summary>
+              <p>
+                Verify the device and fix any saved password first. A shared IP
+                may represent multiple people.
+              </p>
+              <p>
+                Open the HA Sentinel integration, choose Configure, select this
+                IP and confirm. Restart Home Assistant to apply. If a proxy also
+                blocks this IP, unblock it under Access policies.
+              </p>
+              {ingress && !masked && (
+                <a
+                  className="btn"
+                  target="_top"
+                  href="/config/integrations/integration/ha_sentinel"
+                >
+                  Open HA Sentinel integration
+                </a>
+              )}
+              <p>
+                Requires companion 1.7.0 or later. Without it, remove only this
+                entry from ip_bans.yaml and restart Home Assistant.
+              </p>
+            </details>
+          )}
+        </details>
+      ))}
+      {!items.length && <p>No matching bans</p>}
+    </section>
+  );
+}

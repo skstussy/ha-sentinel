@@ -10,9 +10,76 @@ import { quotaDefaults, day } from "../shared.mjs";
 import { geoDatabases } from "../geo.mjs";
 import { intelligence } from "../intel.mjs";
 import { database } from "../store.mjs";
+import { banReviews } from "../bans.mjs";
+import { setTimeout as wait } from "node:timers/promises";
 import { confidence, investigationReport, providerNames } from "../shared.mjs";
 
 const fixtures = process.env.TEST_MMDB_DIR;
+test("native ban reviews are opt-in, quota aware, deduplicated and independent of events", async (t) => {
+  const store = database(":memory:");
+  const settings = structuredClone(store.config);
+  settings.providers = ["AbuseIPDB", "GeoLite2"];
+  settings.quotas.AbuseIPDB.minute = 1;
+  store.action({ action: "settings", config: settings }, "admin");
+  const budget = requestBudget(store.db, () => store.config.quotas);
+  let calls = 0;
+  const intel = intelligence(
+    { ABUSEIPDB_KEY: "mock" },
+    {},
+    {},
+    async () => {
+      calls++;
+      return { data: { abuseConfidenceScore: 77 } };
+    },
+    { lookup: () => ({ asn: 123 }) },
+    undefined,
+    budget,
+  );
+  const reviews = banReviews(store, intel, budget);
+  t.after(() => {
+    reviews.cancel();
+    store.db.close();
+  });
+  const raw =
+    "8.8.8.8:\n  banned_at: 2025-12-05T09:10:11\n1.1.1.1: {}\n192.168.0.1: {}\n192.0.2.5: {}\ninvalid: {}\n";
+  const native = reviews.load(raw);
+  assert.equal(native.length, 4);
+  assert.equal(
+    reviews.state().items[0].banned,
+    Date.UTC(2025, 11, 5, 9, 10, 11),
+  );
+  assert.equal(reviews.state().items[1].banned, null);
+  assert.equal(calls, 0);
+  const { revision } = reviews.progress();
+  const before = store.sensors(native);
+  assert.ok(reviews.start({ revision, providers: ["IPinfo"] }));
+  assert.ok(reviews.start({ revision: "old", providers: settings.providers }));
+  const run = () => reviews.start({ revision, providers: settings.providers });
+  assert.equal(run(), undefined);
+  assert.ok(run());
+  for (let n = 0; n < 100 && !reviews.progress().retryAt; n++) await wait(10);
+  const state = reviews.state();
+  assert.equal(state.remaining, 1);
+  assert.ok(state.retryAt > Date.now());
+  assert.equal(state.items[0].review.AbuseIPDB.evidence.abuse, 77);
+  assert.equal(state.items[1].review.AbuseIPDB.status, "Rate limited");
+  assert.equal(state.items[1].review.GeoLite2.evidence.asn, 123);
+  assert.equal(state.items[2].review, null);
+  assert.equal(state.items[3].review, null);
+  assert.equal(calls, 1);
+  assert.deepEqual(store.sensors(native), before);
+  assert.equal(store.state({}, native).all.length, 0);
+  reviews.cancel();
+  assert.equal(reviews.progress().remaining, 0);
+  assert.equal(run(), undefined);
+  reviews.load(raw.replace("8.8.8.8", "9.9.9.9"));
+  assert.equal(reviews.progress().remaining, 0);
+  assert.equal(reviews.state().items[0].review, null);
+  assert.ok(run());
+  store.db.exec("UPDATE ban_reviews SET checked = 0");
+  store.purge();
+  assert.equal(reviews.state().items[1].review, null);
+});
 test("budgets survive restarts, roll over and enforce the tightest window", async (t) => {
   let store;
   t.after(() => store?.db.close());

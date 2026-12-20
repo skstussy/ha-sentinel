@@ -36,6 +36,7 @@ import {
 } from "./Intelligence";
 import { providerNames, providerTestIP } from "../shared.mjs";
 import { World } from "./Map";
+import { BanReview } from "./BanReview";
 import {
   Metrics,
   Feed,
@@ -240,7 +241,11 @@ function App() {
           ? "Test archived · Restore in Activity Log"
           : action === "restore-test"
             ? "Test restored"
-            : "Saved · " + action,
+            : action === "import-bans"
+              ? "Ban investigation started"
+              : action === "cancel-import"
+                ? "Ban investigation stopped"
+                : "Saved · " + action,
       );
       return true;
     } catch (e) {
@@ -565,6 +570,20 @@ function App() {
         {page === 0 && (
           <>
             <Health state={state} go={go} />
+            {!demo &&
+              state.bans?.items.some((item) => item.eligible) &&
+              !state.bans.items.some((item) => item.review) && (
+                <section className="card padded">
+                  <h2>Investigate existing Home Assistant bans</h2>
+                  <p>
+                    Review {state.bans.items.length} banned addresses without
+                    waiting for a new login attempt.
+                  </p>
+                  <button className="btn" onClick={() => go(5)}>
+                    Review existing bans
+                  </button>
+                </section>
+              )}
             <Metrics
               {...{
                 all,
@@ -661,46 +680,59 @@ function App() {
             exportData={exportData}
           />
         )}
-        {page === 5 && (
-          <section className="card padded">
-            <h2>Access policies</h2>
-            <p>
-              {demo
-                ? "All policy changes are simulated."
-                : health.enforcement
-                  ? health.lastProxyCheck
-                    ? "Last authenticated proxy request · " +
-                      date(health.lastProxyCheck) +
-                      ". Policies apply only through a connected proxy."
-                    : "No proxy checks received since startup. Verify enforcement before relying on a block."
-                  : "Enforcement disabled. Configure the proxy key and protected networks first."}{" "}
-              Home Assistant bans are read-only.
-            </p>
-            {policy.map((p) => (
-              <div className="line" key={p.ip + p.status}>
-                <button
-                  className="link"
-                  onClick={() => go(3, { ip: p.ip, exact: p.ip })}
-                >
-                  <Mask>{p.ip}</Mask>
-                </button>
-                <span>
-                  {p.status === "native" ? "Home Assistant ban" : p.status} ·{" "}
-                  {p.until ? date(p.until) : "Permanent"}
-                </span>
-                {p.status !== "native" && (
-                  <button
-                    className="btn"
-                    onClick={() => ask({ ip: p.ip, action: "remove" })}
-                  >
-                    {p.status === "blocked" ? "Unblock" : "Remove trust"}
-                  </button>
-                )}
-              </div>
-            ))}
-            {!policy.length && <Empty>No active policies</Empty>}
-          </section>
+        {page === 5 && !demo && (
+          <BanReview
+            bans={state.bans}
+            {...{ config, action, go }}
+            ingress={health.session === "Ingress"}
+            masked={p.mask || p.privacy}
+          />
         )}
+        {page === 5 &&
+          (demo ||
+            !state.bans?.items.length ||
+            policy.some((p) => p.status !== "native")) && (
+            <section className="card padded">
+              <h2>Access policies</h2>
+              <p>
+                {demo
+                  ? "All policy changes are simulated."
+                  : health.enforcement
+                    ? health.lastProxyCheck
+                      ? "Last authenticated proxy request · " +
+                        date(health.lastProxyCheck) +
+                        ". Policies apply only through a connected proxy."
+                      : "No proxy checks received since startup. Verify enforcement before relying on a block."
+                    : "Enforcement disabled. Configure the proxy key and protected networks first."}{" "}
+                Manage native bans through the HA Sentinel companion.
+              </p>
+              {policy
+                .filter((p) => demo || p.status !== "native")
+                .map((p) => (
+                  <div className="line" key={p.ip + p.status}>
+                    <button
+                      className="link"
+                      onClick={() => go(3, { ip: p.ip, exact: p.ip })}
+                    >
+                      <Mask>{p.ip}</Mask>
+                    </button>
+                    <span>
+                      {p.status === "native" ? "Home Assistant ban" : p.status}{" "}
+                      · {p.until ? date(p.until) : "Permanent"}
+                    </span>
+                    {p.status !== "native" && (
+                      <button
+                        className="btn"
+                        onClick={() => ask({ ip: p.ip, action: "remove" })}
+                      >
+                        {p.status === "blocked" ? "Unblock" : "Remove trust"}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              {!policy.length && <Empty>No active policies</Empty>}
+            </section>
+          )}
         {[6, 7, 9].includes(page) && (
           <SettingsForm
             key={page}
@@ -839,6 +871,9 @@ function App() {
             </button>
             <button
               className="primary"
+              disabled={
+                (p.mask || p.privacy) && !confirm.action.endsWith("-test")
+              }
               onClick={async () => {
                 if (
                   (await action(confirm.action, {
@@ -1207,11 +1242,14 @@ function Investigation({
           {pol ? (
             <button
               className="btn"
-              disabled={pol.status === "native"}
-              onClick={() => ask({ action: "remove", ip: e.ip })}
+              onClick={() =>
+                pol.status === "native"
+                  ? go(5)
+                  : ask({ action: "remove", ip: e.ip })
+              }
             >
               {pol.status === "native"
-                ? "HA ban"
+                ? "Review HA ban"
                 : pol.status === "blocked"
                   ? "Unblock"
                   : "Remove trust"}

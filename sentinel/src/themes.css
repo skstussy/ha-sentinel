@@ -510,6 +510,49 @@ summary {
 .localData a {
   text-decoration: underline;
 }
+.banReview {
+  overflow-wrap: anywhere;
+}
+.banReview small {
+  display: block;
+  color: var(--subtle);
+  margin: 6px 0;
+}
+.banReview details {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+.banReview summary {
+  cursor: pointer;
+  line-height: 1.5;
+}
+.banReview .row {
+  margin: 14px 0;
+}
+.banReview fieldset {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  min-width: 0;
+}
+.banReview label {
+  display: inline-flex;
+  gap: 7px;
+  margin: 5px 16px 6px 0;
+  align-items: center;
+}
+.banReview input[type="search"] {
+  margin-bottom: 16px;
+  max-width: 100%;
+}
+.banEvidence {
+  border-left: 2px solid var(--accent);
+  padding-left: 12px;
+  margin: 12px 0;
+  line-height: 1.6;
+}
+.banReview .unban {
+  margin-top: 12px;
+}
 .providerRow {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

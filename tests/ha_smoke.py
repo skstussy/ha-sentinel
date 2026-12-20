@@ -52,6 +52,35 @@ async def run(path):
         assert (
             hass.states.get("binary_sensor.ha_sentinel_monitoring_online").state == "on"
         )
+        # All edits target synthetic files under this disposable Core directory.
+        bans = Path(path) / "ip_bans.yaml"
+        fixture = (
+            "192.0.2.1:\n  banned_at: '2026-01-01T00:00:00+00:00'\n"
+            "2001:db8::1:\n  banned_at: '2026-01-02T00:00:00+00:00'\n"
+        )
+        bans.write_text(fixture)
+        options = hass.config_entries.options
+        pick = await options.async_init(entry.entry_id)
+        assert pick["step_id"] == "init"
+        choose = await options.async_configure(
+            pick["flow_id"], {"address": "192.0.2.1"}
+        )
+        assert choose["step_id"] == "confirm"
+        refused = await options.async_configure(choose["flow_id"], {"confirm": False})
+        assert refused["errors"]["base"] == "confirm_required"
+        assert bans.read_text() == fixture
+        bans.write_text(fixture + "# concurrent update\n")
+        stale = await options.async_configure(choose["flow_id"], {"confirm": True})
+        assert stale["reason"] == "changed"
+        assert bans.read_text() == fixture + "# concurrent update\n"
+        pick = await options.async_init(entry.entry_id)
+        await options.async_configure(pick["flow_id"], {"address": "2001:db8::1"})
+        done = await options.async_configure(pick["flow_id"], {"confirm": True})
+        assert done["type"] == "create_entry"
+        assert (
+            bans.read_text() == fixture.split("2001:db8")[0] + "# concurrent update\n"
+        )
+        assert not entry.options
         assert await hass.config_entries.async_unload(entry.entry_id)
         print(
             "Core config flow, 18 registered entities, availability, snapshot and unload passed"

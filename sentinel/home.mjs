@@ -1,10 +1,10 @@
 import { quiet, due, snapshot } from "./operations.mjs";
-import { addressKind, parseLog, ip } from "./security.mjs";
+import { addressKind, parseLog } from "./security.mjs";
 import { providerTestIP } from "./shared.mjs";
 import { requestBudget } from "./limits.mjs";
 import { geoDatabases } from "./geo.mjs";
 import { intelligence } from "./intel.mjs";
-import { parse } from "yaml";
+import { banReviews } from "./bans.mjs";
 import { readFile, stat } from "node:fs/promises";
 export async function connect(store, health, env, opts) {
   const addon = !!env.SUPERVISOR_TOKEN;
@@ -26,6 +26,7 @@ export async function connect(store, health, env, opts) {
     undefined,
     budget,
   );
+  const reviews = banReviews(store, intel, budget);
   let ws,
     retry,
     stopped = false,
@@ -203,16 +204,13 @@ export async function connect(store, health, env, opts) {
     if (banfile) {
       try {
         if ((await stat(banfile)).size > 4000000) throw Error("Too large");
-        const bans = parse(await readFile(banfile, "utf8"), {
-          maxAliasCount: 0,
-        });
-        native = Object.keys(bans || {})
-          .map(ip)
-          .filter(Boolean);
+        const raw = await readFile(banfile, "utf8");
+        if (stopped) return;
+        native = reviews.load(raw);
         health.nativeBans = native.length;
       } catch {
         health.nativeBans = "File unavailable";
-        native = [];
+        native = reviews.load("");
       }
     }
     if (stopped) return;
@@ -277,6 +275,7 @@ export async function connect(store, health, env, opts) {
       if (store.config.expiryAlerts && addresses.length)
         route("Temporary block expired · " + addresses.slice(0, 8).join(", "));
     },
+    reviews,
     usage: budget.usage,
     // Deliberately bypass event ingestion, enrichment writes and alert routing.
     async testProvider(provider) {
@@ -327,6 +326,7 @@ export async function connect(store, health, env, opts) {
     },
     stop() {
       stopped = true;
+      reviews.cancel();
       geo.stop();
       clearInterval(interval);
       clearInterval(heartbeat);

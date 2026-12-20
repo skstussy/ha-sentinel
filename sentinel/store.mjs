@@ -31,6 +31,7 @@ export function database(
  CREATE INDEX IF NOT EXISTS source ON events(ip,time);
  CREATE INDEX IF NOT EXISTS country ON events(cc);
  CREATE TABLE IF NOT EXISTS policy(ip TEXT PRIMARY KEY,status TEXT,until INTEGER,time INTEGER);
+ CREATE TABLE IF NOT EXISTS ban_reviews(ip TEXT PRIMARY KEY,banned INTEGER,checked INTEGER NOT NULL,data TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS config(id INTEGER PRIMARY KEY,data TEXT);
  CREATE TABLE IF NOT EXISTS archived_tests(id INTEGER PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE);
  CREATE TEMP VIEW monitor_events AS SELECT * FROM events WHERE id NOT IN (SELECT id FROM archived_tests);
@@ -59,6 +60,7 @@ export function database(
   function purge() {
     const cutoff = Date.now() - config.retention * day;
     q("DELETE FROM events WHERE time<?").run(cutoff);
+    q("DELETE FROM ban_reviews WHERE checked<?").run(cutoff);
     q(
       "DELETE FROM cases WHERE NOT EXISTS (SELECT 1 FROM events WHERE events.incident=cases.id)",
     ).run();

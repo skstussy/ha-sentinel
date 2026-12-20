@@ -1,5 +1,8 @@
 # 1.7.0
 
+- Investigate existing Home Assistant bans with optional external checks and separate evidence, including the ban timestamp when available.
+- Remove a single verified native ban through the companion configuration flow. Restart Home Assistant to apply it.
+
 - Test each enabled intelligence provider from Settings without a failed login or changes to incident statistics.
 - See response time, cache hits, access failures and retry times. Tests share existing request limits and cooldowns.
 - Check local City and ASN reads separately and verify managed MaxMind access without replacing files.
