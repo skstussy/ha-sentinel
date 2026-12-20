@@ -344,6 +344,7 @@ function App() {
     choose(e);
   };
   const mapProps = {
+    periodKey: [range, a, b].join("/"),
     config: { ...config, destination: config.destination && !p.privacy },
     events,
     open,
@@ -643,7 +644,7 @@ function App() {
                 <World {...mapProps} full />
                 <p>
                   Approximate network origins only. Drag to pan, double-click to
-                  zoom or select a cluster to investigate its latest event.{" "}
+                  zoom or select a numbered cluster to inspect its IPs.{" "}
                   {events.filter((e) => e.lat == null).length} attempts have no
                   coordinates.
                 </p>

@@ -227,6 +227,14 @@ export function Replay({ all, bans, mapProps, demo }) {
           {...mapProps}
           full
           replay
+          timeline={[source, a, b, index].join("/")}
+          playbackActive={playing}
+          pauseReplay={() => play(false)}
+          inspect={(e) => {
+            play(false);
+            if (e.ban) mapProps.go(5, { review: e.ip });
+            else mapProps.open(e);
+          }}
           events={visible}
           start={records[0].time}
           end={selected.time}

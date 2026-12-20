@@ -364,6 +364,109 @@ test("historical replay, pause, seek, dates and mobile layout", async ({
   await p.getByRole("button", { name: "Event map", exact: true }).click();
   await expect(p.getByLabel("Historical playback")).toBeVisible();
 });
+test("replay clusters pause, split, mask, seek and open a specific reviewed IP", async ({
+  page: p,
+}) => {
+  // Synthetic saved reviews isolate the dashboard from live HA and external services.
+  const items = Array.from({ length: 12 }, (_, i) => ({
+    ip: "192.0.2." + (i + 1),
+    eligible: true,
+    banned: Date.UTC(2025, 0, i + 1, 12),
+    review: {
+      GeoLite2: {
+        status: "Local",
+        evidence: {
+          lat: 48,
+          lon: i < 4 ? 0 : i < 8 ? 6 : 80,
+          cc: "FR",
+          city: "Test location",
+          asn: 64500,
+        },
+      },
+    },
+  }));
+  await p.route("**/api/state?*", async (route) => {
+    const response = await route.fetch();
+    const state = await response.json();
+    await route.fulfill({
+      response,
+      json: state.all
+        ? { ...state, demo: false, all: [], bans: { items } }
+        : state,
+    });
+  });
+  await p.reload();
+  await p.getByTitle("Expand map").click();
+  await p
+    .getByRole("button", { name: "Historical replay", exact: true })
+    .click();
+  const slider = p.getByLabel("Replay position");
+  await expect(slider).toHaveAttribute("max", "12");
+  await slider.press("End");
+  await expect(p.locator(".ipBadge text")).toHaveText(["4", "8"]);
+  await p
+    .getByRole("button", { name: /Zoom into cluster of 8 IPs/ })
+    .press("Enter");
+  await expect(p.locator(".clusterMember")).toHaveCount(8);
+  await expect(p.locator(".clusterHead")).toContainText("8 records");
+  await expect(p.locator(".ipBadge text")).toHaveText(["4", "4"]);
+  await p.getByTitle("Screenshot privacy").click();
+  await expect(p.locator(".clusterPanel")).not.toContainText("192.0.2.");
+  await expect(p.getByLabel("Search cluster")).toHaveCount(0);
+  await expect(p.locator(".clusterAction").first()).toBeDisabled();
+  await p.getByTitle("Screenshot privacy").click();
+  await p.getByLabel("Search cluster").fill("192.0.2.5");
+  await expect(p.locator(".clusterMember")).toHaveCount(1);
+  await p.getByTitle("Show on timeline").click();
+  await expect(slider).toHaveValue("5");
+  await expect(p.locator(".clusterPanel")).toHaveCount(0);
+  await expect(p.locator(".zoomValue")).toHaveText("1.0×");
+  await p.getByLabel("Replay speed").selectOption("0.5");
+  await p.getByRole("button", { name: "Play", exact: true }).click();
+  await p.locator(".clusterPin").first().click();
+  await expect(
+    p.getByRole("button", { name: "Play", exact: true }),
+  ).toBeVisible();
+  await expect(p.locator(".clusterPanel")).toBeVisible();
+  await p.getByTitle("Close cluster").press("Escape");
+  await expect(p.locator(".clusterPanel")).toHaveCount(0);
+  await slider.press("End");
+  await expect(p.locator(".zoomValue")).toHaveText("1.0×");
+  await p.getByRole("button", { name: /Zoom into cluster of 4 IPs/ }).click();
+  await expect(p.locator(".clusterHead")).toContainText("Shared location");
+  await p
+    .locator(".clusterMember")
+    .filter({ hasText: "192.0.2.11" })
+    .getByText("View ban")
+    .click();
+  await expect(p.getByLabel("Find banned IP")).toHaveValue("192.0.2.11");
+  await expect(p.locator(".banReview details[open]")).toContainText("AS64500");
+});
+test("overview and mobile globe clusters support reduced motion and keyboard controls", async ({
+  page: p,
+}) => {
+  await p.emulateMedia({ reducedMotion: "reduce" });
+  await p.locator(".clusterPin").first().press("Space");
+  await expect(p.locator(".clusterPanel")).toBeVisible();
+  await expect(p.locator(".clusterPanel")).toHaveCSS("animation-name", "none");
+  await p.getByTitle("Close cluster").click();
+  await p.getByTitle("Expand map").click();
+  await p.getByLabel("Map style").selectOption("Globe");
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.locator(".clusterPin").first().click();
+  await expect(p.locator(".clusterPanel")).toBeVisible();
+  await expect(p.locator(".zoomValue")).not.toHaveText("1.0×");
+  expect(
+    await p.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+  ).toBeLessThanOrEqual(1);
+  const bounds = await p.locator(".mapSurface").boundingBox();
+  expect(
+    (await p.locator(".clusterPanel").boundingBox()).y,
+  ).toBeGreaterThanOrEqual(bounds.y + bounds.height - 1);
+  await p.getByTitle("Recenter map").click();
+  await expect(p.locator(".clusterPanel")).toHaveCount(0);
+  await expect(p.locator(".zoomValue")).toHaveText("1.0×");
+});
 test("map playback, zoom, marker, ranking, table filters and chart", async ({
   page: p,
 }) => {
@@ -374,7 +477,19 @@ test("map playback, zoom, marker, ranking, table filters and chart", async ({
   await p.locator(".switch").click();
   await p.getByTitle("Zoom in").click();
   await p.getByTitle("Recenter map").click();
-  await p.locator(".pin").first().click();
+  const cluster = p.locator(".clusterPin").first();
+  const count = Number(await cluster.locator(".ipBadge text").textContent());
+  expect(count).toBeGreaterThan(1);
+  await cluster.click();
+  await expect(p.locator(".clusterMember")).toHaveCount(count);
+  await expect(p.locator(".zoomValue")).not.toHaveText("1.0×");
+  const member = p.locator(".clusterMember").first();
+  const ip = await member.locator("code").innerText();
+  await p.getByLabel("Search cluster").fill(ip);
+  await member.hover();
+  await expect(p.locator(".linkedPin").first()).toBeVisible();
+  await member.locator(".clusterAction").first().click();
+  await expect(p.locator(".panel")).toContainText(ip);
   await expect(p.locator(".panel")).toBeVisible();
   await p.keyboard.press("Escape");
   await p.getByTitle("Overview", { exact: true }).click();

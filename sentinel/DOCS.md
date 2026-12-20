@@ -128,10 +128,19 @@ Only public unicast addresses qualify for lookups. Remote queries disclose the a
 Open **Attack Map > Historical replay**. The replay starts with all loaded dates, independent of the Overview period. Choose **Login attempts only** or **HA bans only** to isolate one source. **From** and **Through** include both dates in the browser's local time. **All history** resets both filters.
 
 - Press **Play** to advance in chronological order, skipping idle time. Pause, drag the slider, step one record at a time or restart. Speeds from 0.5x to 8x show each record. **~1 min** groups longer histories into batches for a quick overview. Step through individual records to inspect them.
-- The map accumulates locations up to the selected time. A highlighted circle shows the current login attempt and its severity. A purple diamond marks a reviewed Home Assistant ban at its recorded ban time. Nearby pins cluster around the most recent record. Select a pin or country to jump back to its latest displayed record. **View event** and **View ban** open the underlying details.
+- The map accumulates locations up to the selected time. A highlighted circle shows the current login attempt and its severity. A purple diamond marks a reviewed Home Assistant ban at its recorded ban time. Select an individual pin or country to jump back to its latest displayed record. **View event** and **View ban** open the underlying details.
 - A ban does not establish the time or number of earlier login attempts. Location, network and reputation reflect the saved lookups and may have changed since the ban. Locations are approximate. A public IP alone cannot identify a device.
 - The snapshot includes up to the latest 25,000 loaded attempts plus dated reviews for public IPs still on the HA ban list. Review bans under **Blocklist** first. Undated reviews are counted separately. Records without coordinates stay on the timeline without a pin. Saved GeoLite2 coordinates take precedence over saved IPinfo coordinates.
 - Incoming records do not move the timeline. Switch to **Event map** and reopen **Historical replay** to reload the snapshot. Playback makes no provider requests and changes no bans, alerts or dashboard counts.
+
+### Inspect a map cluster
+
+A numbered marker counts distinct IPs within a cluster. Repeated attempts from one IP increase the record count only. The ring shows the most recent visible record for each IP, colored by severity or purple for a ban. The mapped IP total counts each address once across the map. The same IP may have different saved locations over time.
+
+1. Select a number on Overview, Event map or Historical replay. Keyboard users can focus a marker and press Enter or Space. Playback pauses while the map zooms. The list keeps the original group together as pins separate.
+2. Search for an address, city, country, network name or ASN. Hover or focus a row to highlight its pin. IPs with the same coordinates remain together, including at maximum zoom.
+3. Open an IP's latest displayed login attempt or its saved ban review. In historical replay, **Show on timeline** returns to that IP's last displayed record. Masking hides addresses and disables detail buttons.
+4. Close the list to return to the previous view. **Recenter map** returns to the world view. **Reduce motion** in Settings or the device's reduced motion preference disables the zoom animation.
 
 ## Test a provider
 

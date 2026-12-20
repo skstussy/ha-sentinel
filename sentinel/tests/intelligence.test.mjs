@@ -1,4 +1,6 @@
 import test from "node:test";
+import { mapClusters, clusterView } from "../src/clusters.mjs";
+
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile, copyFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -18,6 +20,53 @@ import {
   providerNames,
   replayHistory,
 } from "../shared.mjs";
+
+test("map counts unique IPs and keeps distinct ban and login details through zoom", () => {
+  const ip = "192.0.2.1",
+    ban = { ip, ban: true, x: 39 },
+    recent = { ip, x: 39 },
+    other = { ip: "192.0.2.2", x: 41 };
+  const rows = [
+    ban,
+    recent,
+    { ...recent },
+    other,
+    { ip: "192.0.2.3", x: 39 },
+    { ip: "192.0.2.4", x: 95 },
+    { ip: "hidden" },
+  ];
+  const project = (e) => (e.x != null ? [e.x, 10] : null);
+  const { points, unique } = mapClusters(rows, project, 40);
+  assert.equal(unique, 4);
+  assert.equal(points.length, 2);
+  assert.equal(points[0].n, 5);
+  assert.equal(points[0].members.size, 3);
+  assert.deepEqual(points[0].members.get(ip), {
+    latest: ban,
+    ban,
+    event: recent,
+    attempts: 2,
+  });
+  const camera = clusterView(points[0], 1, 1050, 440, 350);
+  assert.equal(camera.k, 5);
+  assert.equal(camera.c[0], 75);
+  assert.equal(clusterView(points[0], 10, 390, 240, 0).k, 16);
+  const split = mapClusters(rows, project, 1);
+  assert.deepEqual(
+    split.points.map((g) => g.members.size),
+    [2, 1, 1],
+  );
+  assert.equal(split.unique, 4);
+});
+test("dense map counts stay exact with repeated attempts and IPv6", () => {
+  const rows = Array.from({ length: 25000 }, (_, i) => ({
+    ip: "2001:db8::" + (i % 300).toString(16),
+  }));
+  const { points, unique } = mapClusters(rows, () => [0, 0], 40);
+  assert.equal(points.length, 1);
+  assert.equal(points[0].n, 25000);
+  assert.equal(unique, 300);
+});
 
 test("history keeps ban timestamps distinct from evidence and attempts", () => {
   const ip = "8.8.8.8",

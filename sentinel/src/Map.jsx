@@ -20,6 +20,8 @@ import {
   House,
   Globe2,
 } from "lucide-react";
+import { Badge, ClusterPanel, ipCount, pinColor, place } from "./Clusters.jsx";
+import { mapClusters, clusterView } from "./clusters.mjs";
 import { levels, severity, colors, located } from "../shared.mjs";
 const project = geoEquirectangular()
   .scale(1000 / (Math.PI * 2))
@@ -42,6 +44,7 @@ const base = (
         d={d}
         fill="var(--land,#193752)"
         stroke="var(--border,#325775)"
+        vectorEffect="non-scaling-stroke"
         strokeWidth=".65"
       />
     ))}
@@ -50,7 +53,7 @@ const base = (
 const dots = (
   <g>
     {countries.map(([name, d]) => (
-      <path key={name} d={d} fill="url(#dots)" />
+      <path key={name} d={d} />
     ))}
   </g>
 );
@@ -62,6 +65,11 @@ export function World({
   small = false,
   full = false,
   replay = false,
+  pauseReplay,
+  inspect,
+  timeline,
+  playbackActive,
+  periodKey,
   start,
   end,
   p = {},
@@ -134,9 +142,101 @@ export function World({
     if (pos === 100) play(false);
   }, [pos]);
   const when = replay ? end : start + ((end - start) * pos) / 100;
-  const masked = p.mask || p.privacy;
-  const pinColor = (e) =>
-    e.ban ? "var(--banPin)" : colors[levels.indexOf(severity(e.score))];
+  const masked = small || p.mask || p.privacy;
+  const [selection, select] = useState(null);
+  const [highlight, highlightIp] = useState(null);
+  const dotsId = React.useId();
+  const [size, measure] = useState({ width: 1050, height: 440 });
+  const motion = useRef(),
+    origin = useRef();
+  const wide = size.width >= 790;
+  const unit = Math.max(
+    0.8,
+    1 / Math.min(size.width / 1050, size.height / 440),
+  );
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (width && height) measure({ width, height });
+    });
+    observer.observe(svg.current);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(motion.current);
+    };
+  }, []);
+  function moveTo(target) {
+    cancelAnimationFrame(motion.current);
+    if (
+      p.calm ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      view(target);
+      return;
+    }
+    const startTime = performance.now();
+    function animate(now) {
+      const t = Math.min(1, Math.max(0, (now - startTime) / 400));
+      if (t === 1) {
+        view(target);
+        return;
+      }
+      const f = t * t * (3 - 2 * t);
+      const k = v.k * (target.k / v.k) ** f;
+      // Interpolate screen translation so a selected marker stays within the map.
+      const c = v.c.map(
+        (n, i) =>
+          n +
+          (target.c[i] - n) *
+            (target.k === v.k ? f : (1 - v.k / k) / (1 - v.k / target.k)),
+      );
+      view({ c, k, spacing: v.k });
+      motion.current = requestAnimationFrame(animate);
+    }
+    motion.current = requestAnimationFrame(animate);
+  }
+  function closeCluster() {
+    if (!selection) return;
+    select(null);
+    tip(null);
+    moveTo(selection.previous);
+    if (origin.current?.isConnected)
+      origin.current.focus({ preventScroll: true });
+    else svg.current.focus({ preventScroll: true });
+  }
+  function explore(point, element) {
+    if (point.members.size === 1) {
+      open(point.e);
+      return;
+    }
+    play(false);
+    pauseReplay?.();
+    tip(null);
+    origin.current = element;
+    select({
+      point,
+      previous: selection?.previous || { k: v.k, c: v.c },
+      context,
+    });
+    moveTo(clusterView(point, v.k, size.width, size.height, wide ? 350 : 0));
+  }
+  // Keep the clicked membership stable while zoom splits the group and live data polls.
+  const context = [
+    risk,
+    access,
+    p.map,
+    replay ? timeline : pos,
+    periodKey,
+    wide,
+  ].join("|");
+  useEffect(() => {
+    if (
+      selection &&
+      (playing || playbackActive || selection.context !== context)
+    )
+      closeCluster();
+  }, [context, selection, playing, playbackActive]);
+  useEffect(() => highlightIp(null), [selection]);
   const night = useMemo(() => {
     if (!p.night) return null;
     const t = new Date(when),
@@ -155,27 +255,31 @@ export function World({
       globe ? features.map((f) => [f.properties.name, draw(f)]) : countries,
     [draw, globe],
   );
-  const { points, counts } = useMemo(() => {
-    const groups = [],
-      counts = {};
-    for (const e of filtered) {
-      if (e.time > when) continue;
-      const name = aliases[e.country] || e.country;
-      if (e.country) counts[name] = (counts[name] || 0) + 1;
-      if (!located(e)) continue;
-      if (!visible(e.lon, e.lat)) continue;
-      const [x, y] = projection([e.lon, e.lat]);
-      const g = groups.find((p) => Math.hypot(p.x - x, p.y - y) < 26 / v.k);
-      if (g) {
-        g.n++;
-        continue;
-      }
-      groups.push({ x, y, e, n: 1 });
-    }
-    return { points: groups, counts };
-  }, [filtered, when, v.k, projection]);
+  const spacing = v.spacing ?? v.k;
+  const { points, counts, unique } = useMemo(() => {
+    const counts = {};
+    const groups = mapClusters(
+      filtered,
+      (e) => {
+        if (e.time > when) return;
+        const name = aliases[e.country] || e.country;
+        if (e.country) counts[name] = (counts[name] || 0) + 1;
+        if (located(e) && visible(e.lon, e.lat))
+          return projection([e.lon, e.lat]);
+      },
+      (40 * unit) / spacing,
+    );
+    return { ...groups, counts };
+  }, [filtered, when, spacing, projection, unit]);
   const max = Math.max(1, ...Object.values(counts));
-  const change = (k, c = v.c) => view({ c, k: Math.max(1, Math.min(16, k)) });
+  function change(k, c = v.c) {
+    tip(null);
+    const zoom = Math.max(1, Math.min(16, k));
+    if (zoom === 1) {
+      select(null);
+      moveTo({ c: [500, 210], k: 1 });
+    } else moveTo({ c, k: zoom });
+  }
   function coords(evt) {
     return new DOMPoint(evt.clientX, evt.clientY).matrixTransform(
       svg.current.getScreenCTM().inverse(),
@@ -185,7 +289,7 @@ export function World({
     if (!drag.current) return;
     const a = drag.current,
       b = coords(evt);
-    if (globe) {
+    if (globe && v.k === 1) {
       rotate([
         a.angle[0] + (b.x - a.x) * 0.32,
         Math.max(-89, Math.min(89, a.angle[1] - (b.y - a.y) * 0.32)),
@@ -193,7 +297,7 @@ export function World({
       return;
     }
     view({
-      ...v,
+      k: v.k,
       c: [
         Math.max(0, Math.min(1000, a.c[0] + a.x - b.x)),
         Math.max(0, Math.min(420, a.c[1] + a.y - b.y)),
@@ -202,6 +306,45 @@ export function World({
   }
   const k = v.k,
     r = 1 / k;
+  // Anchor the destination at its geographic point, offset only its label when crowded.
+  const iconScale = r * unit;
+  const scale = Math.min(size.width / 1050, size.height / 440) * k;
+  const onScreen = (x, y) => {
+    const dx = (x - v.c[0]) * scale;
+    return (
+      dx >= -size.width / 2 &&
+      dx < size.width / 2 - (selection && wide ? 350 : 0) &&
+      Math.abs((y - v.c[1]) * scale) <= size.height / 2
+    );
+  };
+  const markers = points.filter(({ x, y }) => onScreen(x, y));
+  const clusters = markers.filter((point) => point.members.size > 1).length;
+  const homeOffset =
+    showHome && !small
+      ? [
+          [0, 0],
+          [0, -44],
+          [-44, 0],
+          [44, 0],
+          [0, 44],
+          [-34, -34],
+          [34, -34],
+          [-34, 34],
+          [34, 34],
+          [0, -68],
+          [0, 68],
+        ].find(
+          ([dx, dy]) =>
+            onScreen(home[0] + dx * iconScale, home[1] + dy * iconScale) &&
+            !markers.some(
+              (g) =>
+                Math.hypot(
+                  (g.x - home[0]) / iconScale - dx,
+                  (g.y - home[1]) / iconScale - dy,
+                ) < 37,
+            ),
+        )
+      : null;
   const css = {
     viewBox: [v.c[0] - 525 * r, v.c[1] - 220 * r, 1050 * r, 440 * r].join(" "),
   };
@@ -247,6 +390,9 @@ export function World({
             aria-label="Map style"
             value={p.map}
             onChange={(e) => {
+              cancelAnimationFrame(motion.current);
+              select(null);
+              tip(null);
               view(reset());
               updateDevice({ map: e.target.value });
             }}
@@ -323,243 +469,367 @@ export function World({
           </select>
         </div>
       )}
-      <div className={"atlas " + (p.map === "Midnight" ? "midmap" : "")}>
-        <svg
-          ref={svg}
-          {...css}
-          className="geo"
-          preserveAspectRatio="xMidYMid meet"
-          onPointerDown={(evt) => {
-            const { x, y } = coords(evt);
-            drag.current = { x, y, c: v.c, angle };
-            evt.currentTarget.setPointerCapture(evt.pointerId);
-          }}
-          onPointerMove={pan}
-          onLostPointerCapture={() => (drag.current = null)}
-          onPointerUp={() => (drag.current = null)}
-          onDoubleClick={(evt) => {
-            const { x, y } = coords(evt);
-            change(k * 1.6, [x, y]);
-          }}
-        >
-          <defs>
-            <pattern
-              id="dots"
-              patternUnits="userSpaceOnUse"
-              width="4"
-              height="4"
-            >
-              <circle cx="2" cy="2" r="1.05" fill="#46779d" opacity=".7" />
-            </pattern>
-          </defs>
-          {globe ? (
-            <>
-              <circle
-                cx="500"
-                cy="210"
-                r="207"
-                fill="#0a233b"
-                stroke="#399dc1"
-                strokeWidth="2"
-              />
-              <path
-                d={draw(geoGraticule10())}
-                fill="none"
-                stroke="#27506c"
-                strokeWidth=".8"
-              />
-              {shapes.map(([name, d]) => (
-                <path
-                  key={name}
-                  d={d}
-                  fill="#235174"
-                  stroke="#447999"
-                  strokeWidth=".55"
-                />
-              ))}
-            </>
-          ) : (
-            <>
-              {base}
-              {dots}
-            </>
+      {!small && unique > 0 && (
+        <div className="mapReadout">
+          <strong>{ipCount(unique)} mapped</strong>
+          <span>
+            {clusters} {clusters === 1 ? "cluster" : "clusters"} in view
+          </span>
+          {clusters > 0 && (
+            <span className="mapHint">Select a number to zoom and inspect</span>
           )}
-          {night && (
-            <path d={night} fill="#010618" opacity=".45" pointerEvents="none" />
-          )}
-          {full &&
-            shapes.map(([n, d]) =>
-              counts[n] ? (
-                <path
-                  key={n}
-                  d={d}
-                  fill="transparent"
-                  style={{ cursor: "pointer" }}
-                  onPointerDown={(e) => {
-                    if (!globe) e.stopPropagation();
-                  }}
-                  onClick={() => {
-                    if (!globe) drill(n);
-                  }}
-                >
-                  <title>
-                    {n} · {counts[n]}
-                  </title>
-                </path>
-              ) : null,
-            )}
-          {heat &&
-            shapes.map(([n, d]) =>
-              counts[n] ? (
-                <path
-                  key={n}
-                  d={d}
-                  fill="#ff6245"
-                  pointerEvents="none"
-                  opacity={0.23 + (0.7 * counts[n]) / max}
-                >
-                  <title>
-                    {n} · {counts[n]} {replay ? "records" : "attempts"}
-                  </title>
-                </path>
-              ) : null,
-            )}
-          {showHome &&
-            !heat &&
-            !small &&
-            points
-              .filter(({ e }) => !e.ban && (!replay || e === events[0]))
-              .slice(0, 32)
-              .map(({ x, y, e }, i) => {
-                const color = colors[levels.indexOf(severity(e.score))];
-                const d =
-                  "M" +
-                  x +
-                  " " +
-                  y +
-                  " Q" +
-                  (x + home[0]) / 2 +
-                  " " +
-                  (Math.min(y, home[1]) -
-                    Math.min(165, Math.abs(x - home[0]) * 0.41 + 30)) +
-                  " " +
-                  home.join(" ");
-                return (
-                  <g key={e.ip} fill="none" stroke={color} pointerEvents="none">
-                    <path d={d} strokeWidth={r * 1.4} opacity=".61" />
-                    <path
-                      d={d}
-                      pathLength={100}
-                      strokeWidth={2 * r}
-                      strokeDasharray="6 94"
-                      className="trail"
-                      style={{
-                        animationDelay: -i * 0.57 + "s",
-                        animationDuration: (3 + (i % 4)) / (p.speed || 1) + "s",
-                      }}
-                    />
-                  </g>
-                );
-              })}
-          {points.map((point) => {
-            const { e, x, y, n } = point;
-            const color = pinColor(e);
-            const radius = 4 + Math.min(2, Math.log(n) / 2);
-            return (
-              <g
-                className={
-                  "pin" +
-                  (e.ban ? " banPin" : "") +
-                  (replay && e === events[0] ? " currentPin" : "")
-                }
-                key={e.id ?? e.ip}
-                tabIndex="0"
-                role="button"
-                aria-label={
-                  (e.ban ? "Home Assistant ban" : "Investigate") +
-                  " " +
-                  (masked ? e.country || "source" : e.ip)
-                }
-                onPointerDown={(evt) => evt.stopPropagation()}
-                onPointerEnter={() => tip(point)}
-                onPointerLeave={() => tip(null)}
-                onKeyDown={(evt) => evt.key === "Enter" && open(e)}
-                onClick={() => open(e)}
-                transform={"translate(" + x + " " + y + ") scale(" + r + ")"}
-                fill={color}
+          <span className="zoomValue">{v.k.toFixed(1)}×</span>
+        </div>
+      )}
+      <div
+        className={
+          "atlas " +
+          (p.map === "Midnight" ? "midmap" : "") +
+          (selection && wide ? " withPanel" : "")
+        }
+      >
+        <div className={"mapSurface" + (size.width < 620 ? " narrowMap" : "")}>
+          <svg
+            ref={svg}
+            {...css}
+            className="geo"
+            tabIndex={-1}
+            onKeyDown={(evt) => {
+              if (evt.key === "Escape" && selection) closeCluster();
+            }}
+            preserveAspectRatio="xMidYMid meet"
+            onPointerDown={(evt) => {
+              cancelAnimationFrame(motion.current);
+              const { x, y } = coords(evt);
+              if (v.spacing) view({ k: v.k, c: v.c });
+              drag.current = { x, y, c: v.c, angle };
+              evt.currentTarget.setPointerCapture(evt.pointerId);
+            }}
+            onPointerMove={pan}
+            onLostPointerCapture={() => (drag.current = null)}
+            onPointerUp={() => (drag.current = null)}
+            onDoubleClick={(evt) => {
+              const { x, y } = coords(evt);
+              change(k * 1.6, [x, y]);
+            }}
+          >
+            <defs>
+              <pattern
+                id={dotsId}
+                patternTransform={"scale(" + r + ")"}
+                patternUnits="userSpaceOnUse"
+                width="4"
+                height="4"
               >
-                {p.labels && (
-                  <text x="10" y="-9">
-                    {e.country}
-                  </text>
-                )}
-                <circle r="15" opacity=".12" />
-                {(!replay || e === events[0]) && (
-                  <circle className="pulse" r="10" fill="none" stroke={color} />
-                )}
-                {e.ban && (
+                <circle cx="2" cy="2" r="1.05" fill="#46779d" opacity=".7" />
+              </pattern>
+            </defs>
+            {globe ? (
+              <>
+                <circle
+                  cx="500"
+                  cy="210"
+                  r="207"
+                  fill="#0a233b"
+                  stroke="#399dc1"
+                  strokeWidth="2"
+                />
+                <path
+                  d={draw(geoGraticule10())}
+                  fill="none"
+                  stroke="#27506c"
+                  strokeWidth=".8"
+                />
+                {shapes.map(([name, d]) => (
                   <path
-                    d="M0 -10 L10 0 L0 10 L-10 0Z"
-                    stroke={color}
-                    fill="var(--card)"
+                    key={name}
+                    d={d}
+                    fill="#235174"
+                    stroke="#447999"
+                    vectorEffect="non-scaling-stroke"
+                    strokeWidth=".55"
+                  />
+                ))}
+              </>
+            ) : (
+              <>
+                {base}
+                <g fill={"url(#" + dotsId + ")"}>{dots}</g>
+              </>
+            )}
+            {night && (
+              <path
+                d={night}
+                fill="#010618"
+                opacity=".45"
+                pointerEvents="none"
+              />
+            )}
+            {full &&
+              shapes.map(([n, d]) =>
+                counts[n] ? (
+                  <path
+                    key={n}
+                    d={d}
+                    fill="transparent"
+                    style={{ cursor: "pointer" }}
+                    onPointerDown={(e) => {
+                      if (!globe) e.stopPropagation();
+                    }}
+                    onClick={() => {
+                      if (!globe) drill(n);
+                    }}
+                  >
+                    <title>
+                      {n} · {counts[n]}
+                    </title>
+                  </path>
+                ) : null,
+              )}
+            {heat &&
+              shapes.map(([n, d]) =>
+                counts[n] ? (
+                  <path
+                    key={n}
+                    d={d}
+                    fill="#ff6245"
+                    pointerEvents="none"
+                    opacity={0.23 + (0.7 * counts[n]) / max}
+                  >
+                    <title>
+                      {n} · {counts[n]} {replay ? "records" : "attempts"}
+                    </title>
+                  </path>
+                ) : null,
+              )}
+            {showHome &&
+              !heat &&
+              !small &&
+              points
+                .filter(({ e }) => !e.ban && (!replay || e === events[0]))
+                .slice(0, 32)
+                .map(({ x, y, e }, i) => {
+                  const color = colors[levels.indexOf(severity(e.score))];
+                  const d =
+                    "M" +
+                    x +
+                    " " +
+                    y +
+                    " Q" +
+                    (x + home[0]) / 2 +
+                    " " +
+                    (Math.min(y, home[1]) -
+                      Math.min(165, Math.abs(x - home[0]) * 0.41 + 30)) +
+                    " " +
+                    home.join(" ");
+                  return (
+                    <g
+                      key={e.id ?? e.ip}
+                      fill="none"
+                      stroke={color}
+                      pointerEvents="none"
+                    >
+                      <path d={d} strokeWidth={r * 1.4} opacity=".61" />
+                      <path
+                        d={d}
+                        pathLength={100}
+                        strokeWidth={2 * r}
+                        strokeDasharray="6 94"
+                        className="trail"
+                        style={{
+                          animationDelay: -i * 0.57 + "s",
+                          animationDuration:
+                            (3 + (i % 4)) / (p.speed || 1) + "s",
+                        }}
+                      />
+                    </g>
+                  );
+                })}
+            {homeOffset && (
+              <g
+                className="home"
+                transform={
+                  "translate(" + home.join(" ") + ") scale(" + iconScale + ")"
+                }
+              >
+                <title>Approximate home destination</title>
+                {(homeOffset[0] !== 0 || homeOffset[1] !== 0) && (
+                  <line
+                    x2={homeOffset[0]}
+                    y2={homeOffset[1]}
+                    stroke="#0086ac"
+                    strokeDasharray="3 2"
                     strokeWidth="2"
                   />
                 )}
-                <circle
-                  r={radius}
-                  style={{ filter: "drop-shadow(0 0 5px " + color + ")" }}
-                />
-                <circle r="2" fill="white" />
+                <g transform={"translate(" + homeOffset.join(" ") + ")"}>
+                  <circle r="20" fill="#00d9ff30" stroke="#00dcff" />
+                  <circle r="14" fill="#00ddf9" />
+                  <House
+                    x="-9"
+                    y="-9"
+                    width="18"
+                    height="18"
+                    color="#061425"
+                    strokeWidth="2.5"
+                  />
+                </g>
               </g>
-            );
-          })}
-          {showHome && !small && (
-            <g
-              transform={"translate(" + home.join(" ") + ") scale(" + r + ")"}
-              className="home"
-            >
-              <title>Approximate home destination</title>
-              <circle r="33" fill="#00e7ff22" stroke="#00dcff66" />
-              <circle r="22" fill="#00d9ff30" stroke="#00dcff" />
-              <circle r="16" fill="#00ddf9" />
-              <House
-                x="-10"
-                y="-10"
-                width="20"
-                height="20"
-                color="#061425"
-                strokeWidth="2.5"
-              />
-            </g>
+            )}
+            {markers.map((point) => {
+              const { e, x, y, n } = point;
+              const color = pinColor(e);
+              const multiple = point.members.size > 1;
+              const radius = 4 + Math.min(2, Math.log(n) / 2);
+              return (
+                <g
+                  className={
+                    "pin" +
+                    (multiple ? " clusterPin" : "") +
+                    (selection && highlight && point.members.has(highlight)
+                      ? " linkedPin"
+                      : "") +
+                    (e.ban ? " banPin" : "") +
+                    (replay && e === events[0] ? " currentPin" : "")
+                  }
+                  key={e.id ?? e.ip}
+                  tabIndex="0"
+                  role="button"
+                  aria-label={
+                    multiple
+                      ? "Zoom into cluster of " +
+                        ipCount(point.members.size) +
+                        " · " +
+                        n +
+                        " records"
+                      : (e.ban ? "Home Assistant ban" : "Investigate") +
+                        " " +
+                        (masked ? e.country || "source" : e.ip)
+                  }
+                  onPointerDown={(evt) => evt.stopPropagation()}
+                  onPointerEnter={() => tip(point)}
+                  onPointerLeave={() => tip(null)}
+                  onKeyDown={(evt) => {
+                    if (evt.key === "Enter" || evt.key === " ") {
+                      evt.preventDefault();
+                      explore(point, evt.currentTarget);
+                    }
+                  }}
+                  onDoubleClick={(evt) => evt.stopPropagation()}
+                  onClick={(evt) => explore(point, evt.currentTarget)}
+                  transform={
+                    "translate(" +
+                    x +
+                    " " +
+                    y +
+                    ") scale(" +
+                    r * (small ? 1 : unit) +
+                    ")"
+                  }
+                  fill={color}
+                >
+                  {selection && highlight && point.members.has(highlight) && (
+                    <circle
+                      r={multiple ? 21 : 15}
+                      stroke="var(--accent)"
+                      strokeWidth="2"
+                      fill="none"
+                      strokeDasharray="5 3"
+                      className="linkedRing"
+                    />
+                  )}
+                  {p.labels && (
+                    <text x={multiple ? 19 : 10} y="-9">
+                      {e.country}
+                    </text>
+                  )}
+                  {multiple ? (
+                    <Badge point={point} />
+                  ) : (
+                    <>
+                      <circle r="15" opacity=".12" />
+                      {(!replay || e === events[0]) && (
+                        <circle
+                          className="pulse"
+                          r="10"
+                          fill="none"
+                          stroke={color}
+                        />
+                      )}
+                      {e.ban && (
+                        <path
+                          d="M0 -10 L10 0 L0 10 L-10 0Z"
+                          stroke={color}
+                          fill="var(--card)"
+                          strokeWidth="2"
+                        />
+                      )}
+                      <circle
+                        r={radius}
+                        style={{ filter: "drop-shadow(0 0 5px " + color + ")" }}
+                      />
+                      <circle r="2" fill="white" />
+                    </>
+                  )}
+                </g>
+              );
+            })}
+          </svg>
+          {hover && markers.includes(hover) && (
+            <span className="mapTip">
+              {hover.members.size > 1
+                ? ipCount(hover.members.size) + " · Select to zoom"
+                : place(hover.e) + (masked ? "" : " · " + hover.e.ip)}
+              {" · "}
+              {hover.n} {hover.n === 1 ? "record" : "records"}
+            </span>
           )}
-        </svg>
-        {hover && (!replay || points.includes(hover)) && (
-          <span className="mapTip">
-            {hover.e.city || hover.e.country} {masked ? "" : " · " + hover.e.ip}{" "}
-            · {hover.n} {replay ? "records" : "attempts"} in cluster
-          </span>
-        )}
-        <div className="zoom">
-          <button title="Zoom in" onClick={() => change(k * 1.5)}>
-            <Plus />
-          </button>
-          <button title="Zoom out" onClick={() => change(k / 1.5)}>
-            <Minus />
-          </button>
-          <button
-            title="Recenter map"
-            onClick={() => {
-              view(reset());
-              rotate([0, -15]);
-            }}
-          >
-            <LocateFixed />
-          </button>
+          <div className="zoom">
+            <button title="Zoom in" onClick={() => change(k * 1.5)}>
+              <Plus />
+            </button>
+            <button title="Zoom out" onClick={() => change(k / 1.5)}>
+              <Minus />
+            </button>
+            <button
+              title="Recenter map"
+              onClick={() => {
+                select(null);
+                tip(null);
+                moveTo(reset());
+                rotate([0, -15]);
+              }}
+            >
+              <LocateFixed />
+            </button>
+          </div>
+          {!markers.length && (
+            <span className="mapTip">
+              {points.length
+                ? "Recenter to see all pins"
+                : replay
+                  ? "No pins visible at this step"
+                  : "No geolocated events"}
+            </span>
+          )}
         </div>
-        {!points.length && (
-          <span className="mapTip">
-            {replay ? "No pins visible at this step" : "No geolocated events"}
-          </span>
+        {selection && (
+          <ClusterPanel
+            key={selection.point.e.id}
+            point={selection.point}
+            highlight={highlightIp}
+            masked={masked}
+            close={() => closeCluster()}
+            inspect={inspect || open}
+            jump={
+              replay
+                ? (e) => {
+                    closeCluster();
+                    open(e);
+                  }
+                : undefined
+            }
+          />
         )}
       </div>
       {!small && (

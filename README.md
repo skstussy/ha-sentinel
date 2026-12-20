@@ -57,6 +57,8 @@ To unblock a verified device, correct its saved password first. For a proxy bloc
 
 Open **Attack Map > Historical replay** or **Blocklist > Replay on attack map**. Choose a date range, select login attempts, reviewed bans or both, and press **Play**. Drag the slider or step back to inspect a record. For a large selection, choose **~1 min** to see the sequence in batches.
 
+**Explore clusters.** Each number counts distinct IPs in that group. Select it to pause playback, zoom in and search by IP, place, ASN or network. The list keeps every member accessible even when several IPs share one location. Choose **View ban** or the latest login attempt for details. The clock icon returns to that source on the timeline.
+
 Purple diamonds mark when Home Assistant banned an IP. Circles mark recorded login attempts. The map uses saved evidence and leaves provider quotas, login counts and bans untouched. [Coverage and controls](sentinel/DOCS.md#historical-attack-map)
 
 ## Test a provider
