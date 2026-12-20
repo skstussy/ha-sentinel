@@ -1,7 +1,9 @@
 import { CaseEvidence } from "./Evidence";
 import React, { useState, useEffect, useMemo } from "react";
 import ipaddr from "ipaddr.js";
-import { SourceEvidence } from "./ui";
+import { Assessment, CompareCases } from "./Workbench";
+import { networkContext } from "./insights.mjs";
+import { Flag, SourceEvidence } from "./ui";
 import { banRecords, prefix, reputation } from "./insights.mjs";
 import { countryConflict, day } from "../shared.mjs";
 import { FolderSearch, ShieldCheck, Download } from "lucide-react";
@@ -544,7 +546,8 @@ function Dossier({ ip, state, action, api, go, select }) {
           {facts.asn ? "· AS" + facts.asn : ""}
         </span>
       </div>
-      <CaseEvidence {...{ state, ip, rows, facts, ban, series, select }} />
+      <Assessment {...{ state, ip, rows, facts, ban, loading }} />
+      <CaseEvidence {...{ state, ip, rows, facts, ban, series, select, api }} />
       <SourceEvidence detail record={ban} context="Ban review" />
       <SourceEvidence
         detail
@@ -699,7 +702,9 @@ function Dossier({ ip, state, action, api, go, select }) {
     </article>
   );
 }
+const regions = new Intl.DisplayNames(["en"], { type: "region" });
 export function Centre({
+  memory,
   state,
   initialVPN,
   initial,
@@ -708,15 +713,22 @@ export function Centre({
   go,
   masked,
 }) {
-  const [selected, select] = useState(initial || ""),
-    [search, set] = useState("");
+  const saved = initial || initialVPN ? {} : memory.current;
+  const [selected, select] = useState(initial || saved.ip || ""),
+    [search, set] = useState(saved.search || ""),
+    [sort, order] = useState(saved.sort || "Recent"),
+    [group, focus] = useState(saved.group || "All sources"),
+    [page, turn] = useState(saved.page || 0),
+    [other, compare] = useState(saved.other || "");
+  const list = React.useRef(null),
+    restored = React.useRef(false);
   const byIP = useMemo(
     () => new Map(state.files?.map((f) => [f.ip, f.stage])),
     [state.files],
   );
-  const [feedFilter, setFeedFilter] = useState("");
-  const [onlyVPN, toggleVPN] = useState(initialVPN);
-  const [onlyConflicts, filterConflicts] = useState(false);
+  const [feedFilter, setFeedFilter] = useState(saved.feedFilter || "");
+  const [onlyVPN, toggleVPN] = useState(initialVPN || saved.onlyVPN || false);
+  const [onlyConflicts, filterConflicts] = useState(!!saved.onlyConflicts);
   const { choices, conflicts, sources } = useMemo(() => {
     const bans = banRecords(state.bans);
     const choices = [
@@ -739,35 +751,217 @@ export function Centre({
     }
     return { choices, conflicts, sources };
   }, [state.files, state.bans, state.all, state.manualSources]);
+  const data = useMemo(() => {
+    const devices = new Set(
+      (state.registry || [])
+        .filter((d) => d.kind === "Device")
+        .map((d) => d.target),
+    );
+    const scored = new Set(
+      state.all.filter((e) => e.score >= 60).map((e) => e.ip),
+    );
+    return choices.map((ip) => {
+      const p = state.profiles?.[ip] || {},
+        e = sources.get(ip) || {},
+        stage = byIP.get(ip) || "Unfiled";
+      const asn = p.asn || e.asn,
+        cc = p.cc || e.cc,
+        org = p.org || e.org || e.isp;
+      const n = networkContext({ ...e, org }, p);
+      const high = p.tier === "High" || scored.has(ip);
+      const country = /^[a-z]{2}$/i.test(cc || "") ? regions.of(cc) : "";
+      return {
+        ip,
+        p,
+        cc,
+        asn,
+        org,
+        stage,
+        n,
+        high,
+        known: devices.has(ip),
+        risk: (high ? 1000 : 0) + (p.disputed ? 200 : 0) + (e.score || 0),
+        at: e.time || 0,
+        text: [
+          ip,
+          stage,
+          cc,
+          country,
+          e.country,
+          asn && "AS" + asn,
+          org,
+          p.label,
+          ...n.tags,
+        ]
+          .join(" ")
+          .toLowerCase(),
+      };
+    });
+  }, [choices, state.profiles, state.registry, state.all, byIP, sources]);
+  const filtered = useMemo(
+    () =>
+      data
+        .filter(
+          ({ ip: a, high, n, known, p, text }) =>
+            (!feedFilter || state.threats?.[a]?.[feedFilter]?.length) &&
+            (!onlyConflicts || conflicts.has(a)) &&
+            (!onlyVPN || p.disputed) &&
+            (group === "All sources" ||
+              (group === "High risk" && high) ||
+              (group === "Hosting" && n.hosting) ||
+              (group === "Residential or mobile" && n.residential) ||
+              (group === "Known devices" && known)) &&
+            text.includes(search.trim().toLowerCase()),
+        )
+        .sort((a, b) =>
+          sort === "Highest risk"
+            ? b.risk - a.risk
+            : sort === "Country"
+              ? (a.cc || "ZZ").localeCompare(b.cc || "ZZ")
+              : sort === "Newest"
+                ? b.at - a.at
+                : 0,
+        ),
+    [
+      data,
+      state.threats,
+      feedFilter,
+      onlyConflicts,
+      conflicts,
+      onlyVPN,
+      group,
+      search,
+      sort,
+    ],
+  );
+  const matches = filtered.map((r) => r.ip);
+  const ip =
+      (selected && (initial === selected || choices.includes(selected))
+        ? selected
+        : "") ||
+      matches[0] ||
+      choices[0],
+    index = matches.indexOf(ip);
+  const end = Math.max(0, Math.ceil(matches.length / 25) - 1),
+    at = Math.min(page, end);
+  // Pin the default case too, so filtering cannot unmount an unsaved note.
+  useEffect(() => {
+    if (!masked && ip && ip !== selected) select(ip);
+  }, [ip, selected, masked]);
+  const move = (i) => {
+    if (matches[i]) {
+      select(matches[i]);
+      turn(Math.floor(i / 25));
+    }
+  };
+  useEffect(() => {
+    if (masked) {
+      memory.current = {};
+      return;
+    }
+    const remember = () => {
+      memory.current = {
+        ip,
+        search,
+        sort,
+        group,
+        page: at,
+        other,
+        onlyVPN,
+        onlyConflicts,
+        feedFilter,
+        scroll: window.scrollY,
+        top: list.current?.scrollTop,
+      };
+    };
+    if (list.current && !restored.current && !initial && !initialVPN)
+      list.current.scrollTop = saved.top || 0;
+    restored.current = true;
+    remember();
+    window.addEventListener("scroll", remember);
+    const node = list.current;
+    node?.addEventListener("scroll", remember);
+    return () => {
+      window.removeEventListener("scroll", remember);
+      node?.removeEventListener("scroll", remember);
+    };
+  }, [
+    ip,
+    search,
+    sort,
+    group,
+    at,
+    other,
+    onlyVPN,
+    onlyConflicts,
+    feedFilter,
+    masked,
+  ]);
   if (masked)
     return (
       <section className="card opsCard">
         Turn off privacy masking to inspect local case files.
       </section>
     );
-  const disputed = choices.filter((a) => state.profiles?.[a]?.disputed).length;
-  const matches = choices.filter(
-    (a) =>
-      (!feedFilter || state.threats?.[a]?.[feedFilter]?.length) &&
-      (!onlyConflicts || conflicts.has(a)) &&
-      (!onlyVPN || state.profiles?.[a]?.disputed) &&
-      (a + " " + (byIP.get(a) || "Unfiled"))
-        .toLowerCase()
-        .includes(search.toLowerCase()),
-  );
-  // Keep an open draft mounted when the source list is filtered.
-  const ip = selected || choices[0];
+  const disputed = data.filter((r) => r.p.disputed).length;
+  const reviewed = data.filter((r) =>
+    ["Legitimate", "Resolved"].includes(r.stage),
+  ).length;
+  const pending = data.filter((r) =>
+    ["New", "Unfiled"].includes(r.stage),
+  ).length;
   return (
     <div className="caseGrid">
       <div className="stack2">
         <section className="card opsCard stack2">
           <h2>Case files</h2>
+          <div className="workProgress">
+            <progress value={reviewed} max={choices.length || 1} />
+            <small>
+              {pending} pending · {reviewed} reviewed ·{" "}
+              {choices.length - pending - reviewed} unresolved
+            </small>
+          </div>
+          <select
+            aria-label="Case group"
+            value={group}
+            onChange={(e) => {
+              turn(0);
+              focus(e.target.value);
+            }}
+          >
+            {[
+              "All sources",
+              "High risk",
+              "Hosting",
+              "Residential or mobile",
+              "Known devices",
+            ].map((k) => (
+              <option key={k}>{k}</option>
+            ))}
+          </select>
+          <select
+            aria-label="Case order"
+            value={sort}
+            onChange={(e) => {
+              turn(0);
+              order(e.target.value);
+            }}
+          >
+            <option value="Recent">Default order</option>
+            {["Highest risk", "Newest", "Country"].map((k) => (
+              <option key={k}>{k}</option>
+            ))}
+          </select>
           <input
             type="search"
             aria-label="Filter case sources"
-            placeholder="Find an IP or status"
+            placeholder="IP, status, country, ASN or ISP"
             value={search}
-            onChange={(e) => set(e.target.value)}
+            onChange={(e) => {
+              turn(0);
+              set(e.target.value);
+            }}
           />
           {(state.feedHealth?.files.length > 0 || feedFilter) && (
             <select
@@ -798,41 +992,106 @@ export function Centre({
               VPN disputes · {disputed}
             </button>
           )}
-          <div className="caseList">
-            {matches.slice(0, 200).map((a) => (
-              <button
-                className="row2"
-                key={a}
-                aria-pressed={a === ip}
-                onClick={() => select(a)}
-              >
-                {a}
-                <SourceEvidence
-                  record={conflicts.get(a) || sources.get(a) || { ip: a }}
-                />
-                <small>{byIP.get(a) || "Unfiled"}</small>
-                {state.profiles?.[a]?.rows.length > 0 && (
-                  <small
-                    className="evTag"
-                    data-alert={state.profiles[a].disputed}
-                  >
-                    {state.profiles[a].label} · {state.profiles[a].rows.length}{" "}
-                    checks
-                  </small>
-                )}
-              </button>
-            ))}
+          <div ref={list} className="caseList">
+            {filtered
+              .slice(at * 25, at * 25 + 25)
+              .map(({ ip: a, p, cc, high }) => (
+                <button
+                  className="row2"
+                  key={a}
+                  aria-pressed={a === ip}
+                  onClick={() => select(a)}
+                >
+                  <span>
+                    {a} {cc && <Flag cc={cc} />}
+                  </span>
+                  {(high || p.evidence?.length > 0) && (
+                    <small>
+                      {[high && "High priority", ...(p.evidence || [])]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </small>
+                  )}
+                  <SourceEvidence
+                    record={conflicts.get(a) || sources.get(a) || { ip: a }}
+                  />
+                  <small>{byIP.get(a) || "Unfiled"}</small>
+                  {state.profiles?.[a]?.rows?.length > 0 && (
+                    <small
+                      className="evTag"
+                      data-alert={state.profiles[a].disputed}
+                    >
+                      {state.profiles[a].label} ·{" "}
+                      {state.profiles[a].rows.length} checks
+                    </small>
+                  )}
+                </button>
+              ))}
           </div>
           <small>
             {matches.length
-              ? "Showing up to 200 matching sources."
+              ? matches.length + " matching sources"
               : "No matching sources."}
           </small>
+          {end > 0 && (
+            <div className="opsHead">
+              <button
+                className="btn"
+                disabled={!at}
+                onClick={() => turn(at - 1)}
+              >
+                Previous page
+              </button>
+              {at + 1}/{end + 1}
+              <button
+                className="btn"
+                disabled={at === end}
+                onClick={() => turn(at + 1)}
+              >
+                Next page
+              </button>
+            </div>
+          )}
         </section>
         <Registry key={ip} {...{ state, action, address: ip }} />
       </div>
       {ip ? (
-        <Dossier key={ip} {...{ ip, state, action, api, go, select }} />
+        <div className="stack2 workCase">
+          <section className="card opsCard stack2">
+            <div className="opsHead">
+              <button
+                className="btn"
+                disabled={index <= 0}
+                onClick={() => move(index - 1)}
+              >
+                Previous case
+              </button>
+              {index === -1 ? (
+                <small>
+                  Open case outside filters. Your draft remains open until you
+                  switch cases.
+                </small>
+              ) : (
+                <b>
+                  {index + 1} of {matches.length}
+                </b>
+              )}
+              <button
+                className="btn"
+                disabled={index >= matches.length - 1}
+                onClick={() => move(index + 1)}
+              >
+                {index < 0 ? "First match" : "Next case"}
+              </button>
+            </div>
+            <CompareCases
+              current={data.find((r) => r.ip === ip)}
+              items={data}
+              {...{ other, choose: compare }}
+            />
+          </section>
+          <Dossier key={ip} {...{ ip, state, action, api, go, select }} />
+        </div>
       ) : (
         <p>
           Case files become available with a retained event, ban review or saved

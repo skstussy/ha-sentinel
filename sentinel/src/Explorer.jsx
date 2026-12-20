@@ -15,7 +15,7 @@ export function dayKey(ms) {
 }
 export function dimension(e, k) {
   if (k === "signals") {
-    const tags = networkTags(networkEvidence(e));
+    const tags = e.currentSignals ?? networkTags(networkEvidence(e));
     return tags.length ? tags : ["No positive signal"];
   }
   if (k === "geography")
@@ -23,6 +23,7 @@ export function dimension(e, k) {
   if (k === "country") return e.country || "Unknown";
   if (k === "network") return e.asn ? "AS" + e.asn : "Unknown";
   if (k === "provider") return e.org || e.isp || "Unknown";
+  if (k === "risk" && e.currentRisk) return e.currentRisk;
   if (k === "risk") return e.ban ? "HA ban · unscored" : severity(e.score);
 }
 export function selectedRows(rows, source, filters) {
@@ -157,6 +158,7 @@ function Calendar({ items, onPick }) {
   );
 }
 export function Explorer({
+  current,
   rows,
   items,
   records,
@@ -260,6 +262,7 @@ export function Explorer({
                     [
                       {
                         note,
+                        current,
                         filters,
                         source,
                         a,

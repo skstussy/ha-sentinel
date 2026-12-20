@@ -252,6 +252,16 @@ export async function makeApp(env = process.env, args = process.argv) {
     if (!a) return res.sendStatus(400);
     res.json(store.hub.file(a) || {});
   });
+  app.get("/api/listings", (req, res) => {
+    const address = ip(req.query.ip);
+    if (!address) return res.sendStatus(400);
+    res.json(
+      store.activity.history(
+        address,
+        Date.now() - store.config.retention * 86400000,
+      ),
+    );
+  });
   app.get("/api/reputation", (req, res) => {
     const address = ip(req.query.ip);
     if (!address) return res.status(400).json({ error: "Invalid address" });
@@ -325,6 +335,37 @@ export async function makeApp(env = process.env, args = process.argv) {
           .status(400)
           .json({ error: "Enable a feed in live monitoring first." });
       void live.refreshFeeds(true);
+      return res.json({ ok: true });
+    }
+    if (req.body?.action === "preview-reviews" && live)
+      return res.json(await live.monitor.preview());
+    if (req.body?.action === "preview-tests") {
+      if (!live) return res.status(400).json({ error: "Live mode required." });
+      return res.json(await live.previewTests());
+    }
+    if (
+      req.body?.action === "review-now" ||
+      req.body?.action === "pause-reviews"
+    ) {
+      if (!live || req.body.confirmed !== true)
+        return res.status(400).json({ error: "Confirm a live review action." });
+      if (req.body.action === "pause-reviews") {
+        if (typeof req.body.paused !== "boolean") return res.sendStatus(400);
+        live.monitor.pause(req.body.paused);
+      } else {
+        const count = live.monitor.request();
+        if (!count)
+          return res
+            .status(400)
+            .json({
+              error:
+                "No eligible scheduled checks. Check the schedule, providers and current bans.",
+            });
+        void live.monitor.tick().catch(() => {
+          health["Scheduled reviews"] = "Review interrupted";
+        });
+      }
+      store.audit(req.actor, req.body.action);
       return res.json({ ok: true });
     }
     if (req.body?.action === "test-provider") {

@@ -462,7 +462,8 @@ function CacheSummary({ health, usage }) {
     </div>
   );
 }
-export function Health({ state, action }) {
+import { ActivityPanel, ProviderStats } from "./Workbench";
+export function Health({ state, action, masked, go }) {
   const { health: h, config: c, now, usage } = state;
   const active =
     c.companion && h.companionSeen && now - h.companionSeen < 120000;
@@ -508,6 +509,7 @@ export function Health({ state, action }) {
           </span>
         ))}
       </div>
+      <ActivityPanel {...{ state, action, masked, go }} />
       <Schedule state={state} />
       <FeedDashboard state={state} action={action} />
       <h3>
@@ -536,7 +538,8 @@ export function Health({ state, action }) {
           success = h[p + " success"] || 0,
           total = hits + success;
         return (
-          <div key={p} className="row2">
+          <div key={p} className="row2 workQuota">
+            <ProviderStats {...{ state, name: p, usage: u, caps }} />
             <span>
               <meter
                 className="evQuota"

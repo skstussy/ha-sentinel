@@ -45,8 +45,11 @@ export function monitoring(
   clock = Date.now,
 ) {
   const db = store.db;
-  db.exec(`CREATE TABLE IF NOT EXISTS review_jobs(ip TEXT,provider TEXT,attempt INTEGER,status TEXT,PRIMARY KEY(ip,provider));
+  db.exec(`CREATE TABLE IF NOT EXISTS review_deadlines(ip TEXT,provider TEXT,baseline INTEGER,deadline INTEGER,PRIMARY KEY(ip,provider));
+ CREATE TABLE IF NOT EXISTS review_jobs(ip TEXT,provider TEXT,attempt INTEGER,status TEXT,PRIMARY KEY(ip,provider));
  CREATE TABLE IF NOT EXISTS review_budget(ip TEXT PRIMARY KEY,at INTEGER);
+ CREATE TABLE IF NOT EXISTS review_control(id INTEGER PRIMARY KEY,paused INTEGER);
+ CREATE TABLE IF NOT EXISTS review_requests(ip TEXT,provider TEXT,requested INTEGER,PRIMARY KEY(ip,provider));
  CREATE TABLE IF NOT EXISTS review_watermark(id INTEGER PRIMARY KEY,at INTEGER);`);
   const q = (s) => db.prepare(s);
   const history = q(`WITH ranked AS (
@@ -56,10 +59,17 @@ export function monitoring(
   (SELECT 1 FROM manual_verdicts m WHERE m.ip=r.ip AND m.provider=r.provider AND m.at=r.at)))
  SELECT ip,provider,at,ranked.data, c.data AS cached FROM ranked LEFT JOIN provider_cache c ON
  c.address=ip AND c.service=provider AND c.observed=at AND c.expires>? WHERE seq<=2`);
+  const plans = q("SELECT * FROM review_deadlines");
+  const pin = q("INSERT OR REPLACE INTO review_deadlines VALUES(?,?,?,?)");
+  const forget = q("DELETE FROM review_deadlines WHERE ip=? AND provider=?");
   const jobs = q("SELECT * FROM review_jobs");
   const budget = q("SELECT * FROM review_budget WHERE at>? ORDER BY at");
   const reserve = q("INSERT OR REPLACE INTO review_budget VALUES(?,?)");
   const record = q("INSERT OR REPLACE INTO review_jobs VALUES(?,?,?,?)");
+  const paused = () =>
+    !!q("SELECT paused FROM review_control WHERE id=1").get()?.paused;
+  const requests = q("SELECT * FROM review_requests");
+  const consume = q("DELETE FROM review_requests WHERE ip=? AND provider=?");
   const watermark = q("SELECT at FROM review_watermark WHERE id=1");
   const mark = q("INSERT OR REPLACE INTO review_watermark VALUES(1,?)");
   let closed = false,
@@ -76,12 +86,12 @@ export function monitoring(
   }
   function services() {
     const c = store.config;
-    if (!c.reviewAuto || c.osintMode !== "active") return [];
+    if (!c.reviewAuto || c.osintMode !== "active" || paused()) return [];
     return reviewProviders.filter(
       (n) => c.reviewServices.includes(n) && c.providers.includes(n),
     );
   }
-  function snapshot(bans, threats, events = []) {
+  function snapshot(bans, threats, events = [], planning = false) {
     const now = clock(),
       c = store.config,
       sources = new Map(),
@@ -94,6 +104,12 @@ export function monitoring(
     const recent = new Set(spent.map((r) => r.ip));
     const attempts = new Map(
       jobs.all().map((j) => [j.ip + "/" + j.provider, j]),
+    );
+    const requested = new Map(
+      requests.all().map((j) => [j.ip + "/" + j.provider, j.requested]),
+    );
+    const pinned = new Map(
+      plans.all().map((j) => [j.ip + "/" + j.provider, j]),
     );
     function put(ip, name, o, at) {
       if (!o || !Number.isSafeInteger(at) || at <= 0 || at > now + 60000)
@@ -161,6 +177,33 @@ export function monitoring(
       const tier = high ? "High" : vpn.disputed ? "Disputed" : "Routine";
       const profile = (profiles[ip] = {
         ...vpn,
+        signals: Object.fromEntries(
+          [
+            "vpn",
+            "proxy",
+            "residentialProxy",
+            "tor",
+            "relay",
+            "cloud",
+            "mobile",
+            "residential",
+            "hosting",
+          ].map((k) => [
+            k,
+            k === "vpn"
+              ? vpn.positive > 0
+              : Object.values(latest).some(
+                  (o) =>
+                    o[k] === true &&
+                    o.at > 0 &&
+                    now - o.at <= c.staleHours * hour,
+                ),
+          ]),
+        ),
+        evidence: Object.keys(latest).filter((k) => latest[k]?.at),
+        asn: latest.GeoLite2?.asn || latest.IPinfo?.asn,
+        cc: latest.GeoLite2?.cc || latest.IPinfo?.cc || abuse?.cc,
+        org: latest.GeoLite2?.org || latest.IPinfo?.org || abuse?.isp,
         abuse: abuse?.abuse,
         abuseAt: abuse?.at,
         tier,
@@ -173,11 +216,35 @@ export function monitoring(
         if (gate?.disabled) continue;
         const job = attempts.get(ip + "/" + provider);
         const interval = c["review" + tier] * hour;
-        const due = Math.max(
-          (latest[provider]?.at || 0) + interval,
-          (job?.attempt || 0) +
-            (job?.status === "Rate limited" ? hour : interval),
-        );
+        const key = ip + "/" + provider;
+        const prior = pinned.get(key);
+        pinned.delete(key);
+        const observed = latest[provider]?.at || 0;
+        const baseline = Math.max(job?.attempt || 0, observed);
+        const retry =
+          job &&
+          job.attempt >= observed &&
+          ["Interrupted", "Rate limited", "Timed out", "Unavailable"].includes(
+            job.status,
+          );
+        // A missed deadline stays due even when the supporting evidence ages out.
+        let due = baseline
+          ? baseline + (retry ? hour : interval)
+          : b.banned || 1;
+        if (prior?.baseline === baseline) due = Math.min(prior.deadline, due);
+        if (
+          planning &&
+          (prior?.deadline !== due || prior.baseline !== baseline)
+        )
+          pin.run(ip, provider, baseline, due);
+        const immediate = requested.get(key);
+        if (
+          immediate &&
+          immediate > now - day &&
+          immediate >= baseline &&
+          !retry
+        )
+          due = Math.min(due, immediate);
         const allowed =
           recent.has(ip) || spent.length < c.reviewDaily
             ? 0
@@ -188,6 +255,16 @@ export function monitoring(
           provider,
           tier,
           next,
+          reason:
+            next <= now
+              ? "Ready"
+              : next === gate?.until
+                ? "Provider cooldown"
+                : next === allowed
+                  ? "Daily budget"
+                  : retry
+                    ? "Retry backoff"
+                    : "Review interval",
           due,
           status: job?.status,
           attempt: job?.attempt,
@@ -195,13 +272,37 @@ export function monitoring(
         profile.next = Math.min(profile.next ?? Infinity, next);
       }
     }
+    if (planning) for (const j of pinned.values()) forget.run(j.ip, j.provider);
     const order = { High: 0, Disputed: 1, Routine: 2 };
+    // Ensures an older item can overtake new high priority work after a day.
+    const priority = (j) => (j.due <= now - day ? -1 : order[j.tier]);
     const ready = queue
       .filter((j) => j.next <= now)
-      .sort((a, b) => order[a.tier] - order[b.tier] || a.due - b.due);
+      .sort((a, b) => priority(a) - priority(b) || a.due - b.due);
+    const targetTiers = new Map(queue.map((j) => [j.ip, j.tier]));
     const schedule = {
       enabled,
+      addresses: targetTiers.size,
+      counts: Object.fromEntries(
+        Object.keys(order).map((t) => [
+          t,
+          [...targetTiers.values()].filter((k) => k === t).length,
+        ]),
+      ),
+      lastSuccess: queue.reduce(
+        (latest, j) =>
+          ["Checked", "Cached"].includes(j.status)
+            ? Math.max(latest, j.attempt)
+            : latest,
+        0,
+      ),
+      paused: paused(),
       used: spent.length,
+      upcoming: queue
+        .slice()
+        .sort((a, b) => a.next - b.next)
+        .slice(0, 200),
+      running: busy,
       ready: ready.length,
       total: queue.length,
       next: queue.length
@@ -230,17 +331,26 @@ export function monitoring(
         q("DELETE FROM review_jobs WHERE attempt<?").run(
           now - Math.max(30, c.retention) * day,
         );
+        q("DELETE FROM review_requests WHERE requested<=?").run(now - day);
         lastPurge = now;
-      }
-      if (!services().length && !c.reviewAlerts) {
-        if (watermark.get()) db.exec("DELETE FROM review_watermark");
-        return;
       }
       const bans = reviews.state(),
         threats = {},
-        lookup = feeds.snapshot().lookup;
-      for (const b of bans.items) if (safe(b)) threats[b.ip] = lookup(b.ip);
-      const { ready, updates } = snapshot(bans, threats);
+        view = feeds.snapshot();
+      for (const b of bans.items)
+        if (b.review && b.eligible) {
+          const info = view.lookup(b.ip);
+          if (info) store.activity.compare(b.ip, view.files, info.hits, now);
+          if (safe(b)) threats[b.ip] = info;
+        }
+      if (!services().length && !c.reviewAlerts) {
+        if (requests.get()) db.exec("DELETE FROM review_requests");
+        if (!c.reviewAuto && plans.get())
+          db.exec("DELETE FROM review_deadlines");
+        if (watermark.get()) db.exec("DELETE FROM review_watermark");
+        return;
+      }
+      const { ready, updates } = snapshot(bans, threats, [], true);
       const since = watermark.get()?.at;
       const latest = updates.find((u) => Object.hasOwn(threats, u.ip));
       if (!c.reviewAlerts && since) db.exec("DELETE FROM review_watermark");
@@ -262,6 +372,8 @@ export function monitoring(
         )
           break;
         reserve.run(ip, clock());
+        consume.run(ip, p);
+        forget.run(ip, p);
         record.run(ip, p, clock(), "Interrupted");
         const result = await intel(ip, [p]);
         if (closed) return;
@@ -289,6 +401,37 @@ export function monitoring(
   }
   return {
     tick,
+    pause(value) {
+      q("INSERT OR REPLACE INTO review_control VALUES(1,?)").run(Number(value));
+      if (value) db.exec("DELETE FROM review_requests");
+    },
+    async preview() {
+      const providers = services(),
+        gates = usage();
+      const addresses = reviews
+        .state()
+        .items.filter(safe)
+        .map((b) => b.ip);
+      return intel.preview(
+        addresses,
+        providers.filter((p) => !gates[p]?.disabled),
+      );
+    },
+    request() {
+      const now = clock(),
+        allowed = services(),
+        gates = usage();
+      let count = 0;
+      const add = q("INSERT OR REPLACE INTO review_requests VALUES(?,?,?)");
+      for (const b of reviews.state().items)
+        if (safe(b))
+          for (const p of allowed)
+            if (!gates[p]?.disabled) {
+              add.run(b.ip, p, now);
+              count++;
+            }
+      return count;
+    },
     stop() {
       closed = true;
     },

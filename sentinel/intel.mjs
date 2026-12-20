@@ -359,7 +359,13 @@ export function intelligence(
     if (!localOnly) pending.set(k, job);
     return job;
   }
-  return async (address, providers, force = false, localOnly = false, date) => {
+  const run = async (
+    address,
+    providers,
+    force = false,
+    localOnly = false,
+    date,
+  ) => {
     address = ip(address);
     if (!external(address) || !providers.length) return {};
     const output = {
@@ -372,9 +378,13 @@ export function intelligence(
     await Promise.all(
       [...new Set(providers)]
         .sort((a, b) => providerNames.indexOf(a) - providerNames.indexOf(b))
-        .map(async (p) => [p, await get(p, address, force, localOnly, date)]),
+        .map(async (p) => {
+          const start = performance.now();
+          const r = await get(p, address, force, localOnly, date);
+          return [p, r, performance.now() - start];
+        }),
     ).then((results) => {
-      for (const [p, { data, status, at, coalesced }] of results) {
+      for (const [p, { data, status, at, coalesced }, elapsed] of results) {
         if (
           !localOnly &&
           status !== "Disabled" &&
@@ -391,6 +401,8 @@ export function intelligence(
                   : ["Missing key", "Passive mode"].includes(status)
                     ? "skipped"
                     : "failed";
+          if (p !== "GeoLite2")
+            store?.activity?.record(p, category, elapsed, Date.now());
           const key = p + " " + category;
           health[key] = (health[key] || 0) + 1;
         }
@@ -471,4 +483,43 @@ export function intelligence(
     }
     return output;
   };
+  // Read only the same cache and expiry rules as real lookups. Never reserve quota here.
+  run.preview = async (addresses, providers, date) => {
+    const result = [];
+    for (const name of new Set(providers)) {
+      let hits = 0,
+        missing = false;
+      const groups = new Set();
+      for (const address of new Set(addresses)) {
+        if (name === "GeoLite2") continue;
+        const r = await get(name, address, false, true, date);
+        if (r.status === "Cached") hits++;
+        else if (r.status === "Missing key") missing = true;
+        else
+          groups.add(
+            name === "Tor"
+              ? "list"
+              : name === "X4BNet"
+                ? address.includes(":")
+                  ? "v6"
+                  : "v4"
+                : address,
+          );
+      }
+      const gate = budget.usage()[name];
+      result.push({
+        name,
+        hits,
+        requests:
+          missing || gate?.disabled
+            ? 0
+            : groups.size * (name === "RDAP" ? 2 : 1),
+        paused: !!gate?.disabled,
+        until: gate?.until,
+        missing,
+      });
+    }
+    return result;
+  };
+  return run;
 }

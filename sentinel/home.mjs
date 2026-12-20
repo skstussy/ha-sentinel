@@ -476,6 +476,28 @@ export async function connect(store, health, env, opts) {
     reviews,
     usage: budget.usage,
     // Deliberately bypass event ingestion, enrichment writes and alert routing.
+    async previewTests() {
+      const c = store.config;
+      const providers = c.providers.filter(
+        (n) => n === "GeoLite2" || c.osintMode === "active",
+      );
+      const results = await intel.preview(
+        [providerTestIP],
+        providers,
+        historicalTestDay,
+      );
+      if (health["Database updates"] === "Daily checks enabled") {
+        const gate = budget.usage().MaxMind;
+        results.push({
+          name: "MaxMind",
+          requests: gate.disabled ? 0 : 2,
+          hits: 0,
+          paused: gate.disabled,
+          until: gate.until,
+        });
+      }
+      return results;
+    },
     async testProvider(provider) {
       const start = performance.now();
       let status;

@@ -247,6 +247,7 @@ function Compare({ r, api, download }) {
     </details>
   );
 }
+import { Preview } from "./Workbench";
 function Bulk({ state, api, onQueue, busy }) {
   const [ips, pick] = useState([]),
     [providers, enable] = useState([]),
@@ -269,7 +270,11 @@ function Bulk({ state, api, onQueue, busy }) {
       p !== "GeoLite2" && p !== "ExoneraTor" && !state.usage?.[p]?.disabled,
   );
   const chosen = providers.filter((p) => enabled.includes(p));
-  const visible = pool.filter((a) => a.includes(filter.trim())).slice(0, 100);
+  const [page, turn] = useState(0);
+  const matches = pool.filter((a) => a.includes(filter.trim())),
+    end = Math.max(0, Math.ceil(matches.length / 100) - 1),
+    at = Math.min(page, end),
+    visible = matches.slice(at * 100, at * 100 + 100);
   async function submit() {
     if (
       !window.confirm(
@@ -321,10 +326,28 @@ function Bulk({ state, api, onQueue, busy }) {
           <input
             aria-label="Filter public sources"
             value={filter}
-            onChange={(e) => search(e.target.value)}
+            onChange={(e) => {
+              turn(0);
+              search(e.target.value);
+            }}
             placeholder="Find a public IP"
           />
         </div>
+        {end > 0 && (
+          <div className="opsHead">
+            <button className="btn" disabled={!at} onClick={() => turn(at - 1)}>
+              Previous sources
+            </button>
+            {at + 1}/{end + 1}
+            <button
+              className="btn"
+              disabled={at === end}
+              onClick={() => turn(at + 1)}
+            >
+              Next sources
+            </button>
+          </div>
+        )}
         <div className="bulkPicks">
           {visible.map((a) => (
             <label key={a} className="toolChoice">
@@ -380,6 +403,7 @@ function Bulk({ state, api, onQueue, busy }) {
         {!enabled.length && (
           <small>Enable a provider in Settings to queue checks.</small>
         )}
+        <Preview {...{ api, ips: selected, chosen }} />
         <button
           className="primary"
           onClick={submit}

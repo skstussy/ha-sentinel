@@ -10,7 +10,7 @@ import {
   KeyRound,
 } from "lucide-react";
 import { SourceEvidence } from "./ui";
-import { replayHistory, located } from "../shared.mjs";
+import { replayHistory, located, networkTags } from "../shared.mjs";
 import { ReplayChart } from "./Command.jsx";
 import { World } from "./Map";
 import { Explorer, selectedRows } from "./Explorer";
@@ -27,9 +27,33 @@ const stamp = (ms) =>
     dateStyle: "medium",
     timeStyle: "medium",
   });
-export function Replay({ all, bans, mapProps, demo, cases }) {
+export function Replay({ all, bans, mapProps, demo, cases, profiles }) {
   // A live poll must not move the selected historical frame or add records mid-play.
-  const [{ rows, undated }] = useState(() => replayHistory(all, bans?.items));
+  const [{ rows: saved, undated }] = useState(() =>
+    replayHistory(all, bans?.items),
+  );
+  const [snapshot] = useState(profiles || {}),
+    [current, view] = useState(false),
+    [highlight, light] = useState(false);
+  const enriched = useMemo(
+    () =>
+      saved.map((e) => {
+        const p = snapshot[e.ip];
+        return {
+          ...e,
+          currentSignals: p ? networkTags([p.signals || {}]) : [],
+          currentRisk: p?.tier || "Unknown",
+        };
+      }),
+    [snapshot, saved],
+  );
+  const rows = current ? enriched : saved;
+  const countries = useMemo(() => {
+    const counts = new Map();
+    for (const e of rows)
+      if (e.country) counts.set(e.country, (counts.get(e.country) || 0) + 1);
+    return [...counts].sort((a, b) => b[1] - a[1]).slice(0, 5);
+  }, [rows]);
   const first = localDay(rows[0]?.time ?? Date.now()),
     last = localDay(rows.at(-1)?.time ?? Date.now());
   const [[a, b], dates] = useState([first, last]);
@@ -65,11 +89,14 @@ export function Replay({ all, bans, mapProps, demo, cases }) {
     };
   }, [cinema]);
   function restore(s) {
-    const subset = selectedRows(rows, s.source, s.filters).filter(
-      (e) => localDay(e.time) >= s.a && localDay(e.time) <= s.b,
-    );
+    const subset = selectedRows(
+      s.current ? enriched : saved,
+      s.source,
+      s.filters,
+    ).filter((e) => localDay(e.time) >= s.a && localDay(e.time) <= s.b);
     const target = subset.findIndex((e) => e.time === s.time) + s.n;
     if (target < 0 || subset[target]?.time !== s.time) return false;
+    view(!!s.current);
     dates([s.a, s.b]);
     filter(s.source);
     setFilters(s.filters);
@@ -146,6 +173,8 @@ export function Replay({ all, bans, mapProps, demo, cases }) {
               jump(0);
               dates([first, last]);
               filter("all");
+              view(false);
+              light(false);
               setFilters({});
             }}
           >
@@ -168,25 +197,94 @@ export function Replay({ all, bans, mapProps, demo, cases }) {
           </button>
         </div>
         {!cinema && (
-          <Explorer
-            {...{
-              rows,
-              items,
-              records,
-              filters,
-              setFilters,
-              source,
-              a,
-              b,
-              index,
-              speed,
-              restore,
-              jump,
-              dates,
-              masked,
-              demo,
-            }}
-          />
+          <>
+            <div className="workChips">
+              {!masked && (
+                <>
+                  <div className="workToggle">
+                    {["Saved evidence", "Current review"].map((label, i) => (
+                      <button
+                        key={label}
+                        aria-pressed={current === !!i}
+                        onClick={() => {
+                          view(!!i);
+                          setFilters({ ...filters, signals: "", risk: "" });
+                          jump(0);
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    aria-pressed={highlight}
+                    onClick={() => light(!highlight)}
+                  >
+                    Highlight shared ASN
+                  </button>
+                </>
+              )}
+            </div>
+            {!masked && (
+              <>
+                <small>
+                  {current
+                    ? "Signals and priority at replay opening. Locations and event dates remain historical."
+                    : "Filters use saved event and ban evidence. Ban checks can postdate the ban."}
+                </small>
+                <div className="workChips">
+                  {countries.map(([country, count]) => (
+                    <button
+                      key={country}
+                      aria-pressed={filters.country === country}
+                      onClick={() => {
+                        setFilters({
+                          ...filters,
+                          country: filters.country === country ? "" : country,
+                        });
+                        jump(0);
+                      }}
+                    >
+                      {country} · {count}
+                    </button>
+                  ))}
+                  {highlight && selected?.asn && (
+                    <span>
+                      AS{selected.asn} ·{" "}
+                      {
+                        new Set(
+                          visible
+                            .filter((e) => e.asn === selected.asn)
+                            .map((e) => e.ip),
+                        ).size
+                      }{" "}
+                      sources in frame
+                    </span>
+                  )}
+                </div>
+              </>
+            )}
+            <Explorer
+              current={current}
+              {...{
+                rows,
+                items,
+                records,
+                filters,
+                setFilters,
+                source,
+                a,
+                b,
+                index,
+                speed,
+                restore,
+                jump,
+                dates,
+                masked,
+                demo,
+              }}
+            />
+          </>
         )}
         {Object.values(filters).some(Boolean) && (
           <small>
@@ -313,6 +411,7 @@ export function Replay({ all, bans, mapProps, demo, cases }) {
           {...mapProps}
           full
           replay
+          focusASN={highlight && !masked ? selected.asn : null}
           timeline={[source, a, b, JSON.stringify(filters), index].join("/")}
           p={{
             ...mapProps.p,

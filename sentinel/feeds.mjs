@@ -187,6 +187,15 @@ export function threatFeeds(db, settings, request = fetch, clock = Date.now) {
   CREATE TABLE IF NOT EXISTS vpn_checks(id TEXT, at INTEGER, PRIMARY KEY(id,at));
   CREATE TABLE IF NOT EXISTS vpn_servers(id TEXT,ip TEXT,start INTEGER,stop INTEGER, PRIMARY KEY(id,ip,start));
   CREATE INDEX IF NOT EXISTS vpn_open ON vpn_servers(id,stop);`);
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS feed_downloads(id TEXT, at INTEGER, outcome TEXT, PRIMARY KEY(id,at))",
+  );
+  const downloaded = db.prepare(
+    "INSERT OR REPLACE INTO feed_downloads VALUES(?,?,?)",
+  );
+  const downloads = db.prepare(
+    "SELECT at,outcome FROM feed_downloads WHERE id=? ORDER BY at DESC LIMIT 8",
+  );
   const checked = db.prepare("INSERT OR IGNORE INTO vpn_checks VALUES(?,?)");
   const listed = db.prepare(
     "SELECT ip FROM vpn_servers WHERE id=? AND stop IS NULL",
@@ -325,6 +334,9 @@ export function threatFeeds(db, settings, request = fetch, clock = Date.now) {
     return {
       id: a.id,
       feed: a.feed,
+      family: a.family,
+      operator: a.operator,
+      downloads: downloads.all(a.id),
       count: data?.count || 0,
       published: data?.published,
       attribution: data?.attribution,
@@ -359,7 +371,7 @@ export function threatFeeds(db, settings, request = fetch, clock = Date.now) {
     load(a);
     const old = rows.get(a.id),
       current = indexes.get(a.id);
-    const headers = { "User-Agent": "HA-Sentinel/2.0.6" };
+    const headers = { "User-Agent": "HA-Sentinel/2.0.7" };
     if (current && old.etag) headers["If-None-Match"] = old.etag;
     reserve.run(clock(), a.id);
     reload(a);
@@ -429,7 +441,16 @@ export function threatFeeds(db, settings, request = fetch, clock = Date.now) {
     } catch {
       if (!closed) failed.run(problem, retry, a.id);
     } finally {
-      if (!closed) reload(a);
+      if (!closed) {
+        reload(a);
+        const result = rows.get(a.id);
+        downloaded.run(
+          a.id,
+          result.attempt,
+          result.problem ||
+            (result.unchanged > old.unchanged ? "Unchanged" : "Updated"),
+        );
+      }
       active = controller = undefined;
     }
   }
@@ -437,6 +458,7 @@ export function threatFeeds(db, settings, request = fetch, clock = Date.now) {
   function tick(manual = false) {
     if (!closed && clock() >= cleanup) {
       const cut = clock() - Math.min(90, settings().retention ?? 90) * day;
+      db.prepare("DELETE FROM feed_downloads WHERE at<?").run(cut);
       db.prepare("DELETE FROM vpn_checks WHERE at<?").run(cut);
       db.prepare("DELETE FROM vpn_servers WHERE stop<?").run(cut);
       cleanup = clock() + day;

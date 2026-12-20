@@ -23,10 +23,14 @@ All screenshots use isolated simulated data. [Mobile](docs/mobile.png) · [Inter
 
 ![Midnight Sentinel with a local map and simulated alerts](docs/midnight.png)
 
-## Upgrading to 2.0.6
+## Upgrading to 2.0.7
 
 Back up Sentinel first. In Home Assistant, update **HA Sentinel** under **Settings → Apps** and update the companion separately in HACS. Restart Home Assistant after the HACS change. Open **System Health** in Sentinel to check both versions. Companion snapshots must be enabled for the version check. An older companion or a stale signal displays as unconfirmed.
 
+- **Overview → Setup guide** offers Basic and Advanced checklists. Open **Help** on any page for searchable explanations. The default Home Assistant theme and optional Midnight Sentinel theme both support reduced motion.
+- **Investigation Centre** adds a local assessment, evidence explanations and a device checklist. Search by IP, country, ASN, operator or status. Sort by risk or compare two cases. Provider disagreement alone never raises the abuse score.
+- **System Health → Investigation activity** shows due checks, eligibility, recent batch outcomes and cache reuse. Pause or resume scheduled reviews here. **Review now** previews the work before confirmation and uses the existing schedule budget.
+- **Settings → Intelligence providers → Test all enabled providers** previews estimated cache hits and requests. Tests use a fixed public example. Bulk checks in **IP Tools** also show an estimate before you submit them. [Read the investigation guide](sentinel/DOCS.md#investigation-workspace).
 - **Reputation timeline** now includes checks saved with older ban reviews. Opening a case reads local evidence and uses no provider quota. No reimport is needed.
 - **Country conflict** shows when providers recorded different countries for the same review or event. In **Investigation Centre**, select **Country conflicts** to narrow the list. In historical replay, choose **Explore & compare → Country evidence → Country conflict**.
 - **Investigation Centre** keeps the original evidence, decision history and notes for each source. Add known devices, network labels or IP and ASN watches. A device match never unblocks or trusts a source.

@@ -65,6 +65,8 @@ import "./command.css";
 import "./studio.css";
 import "./evidence.css";
 import "./help.css";
+import "./workbench.css";
+import { Onboarding, ProviderTests } from "./Workbench";
 import { Centre } from "./Centre";
 import { IPTools } from "./IPTools";
 import { FeedSettings } from "./Threats";
@@ -179,6 +181,9 @@ function Modal({ close, children, panel = false }) {
   );
 }
 function App() {
+  const caseMemory = useRef({}),
+    guide = useRef({});
+
   const [p, updateDevice] = useDevice();
   const [wall, setWall] = useState(false);
   const [editing, edit] = useState(false),
@@ -252,11 +257,17 @@ function App() {
     setFilter(f);
     choose(null);
     window.scrollTo(0, 0);
+    if (n === 13 && !f.sourceIp && !f.vpn) {
+      const scroll = caseMemory.current.scroll || 0;
+      requestAnimationFrame(() => window.scrollTo(0, scroll));
+    }
   }
   async function action(action, payload = {}) {
     try {
       say("");
       const result = await api("action", { action, ...payload });
+      if (action === "preview-tests" || action === "preview-reviews")
+        return result;
       if (action === "test-provider") {
         await refresh();
         return result;
@@ -311,6 +322,17 @@ function App() {
       <main className="loading">
         <img src="./shield.svg" width="52" />
         <h1>HA Sentinel</h1>
+        {!err && (
+          <div
+            className="workSkeleton"
+            role="status"
+            aria-label="Loading dashboard"
+          >
+            <i />
+            <i />
+            <i />
+          </div>
+        )}
         {err === "Authentication required" ? (
           <form
             onSubmit={async (e) => {
@@ -614,6 +636,9 @@ function App() {
         {page === 0 && (
           <>
             <Health state={state} go={go} />
+            {!wall && !p.mask && !p.privacy && (
+              <Onboarding state={state} go={go} guide={guide} />
+            )}
             {!demo &&
               state.bans?.items.some((item) => item.eligible) &&
               !state.bans.items.some((item) => item.review) && (
@@ -680,6 +705,7 @@ function App() {
             </div>
             {replaying ? (
               <Replay
+                profiles={state.profiles}
                 {...{
                   all,
                   bans: state.bans,
@@ -703,6 +729,7 @@ function App() {
         )}
         {page === 13 && (
           <Centre
+            memory={caseMemory}
             initialVPN={!!filter.vpn}
             initial={filter.sourceIp}
             masked={p.mask || p.privacy}
@@ -717,7 +744,14 @@ function App() {
             {...{ state, action, go, api, download }}
           />
         )}
-        {page === 14 && <SystemHealth state={state} action={action} />}
+        {page === 14 && (
+          <SystemHealth
+            state={state}
+            action={action}
+            go={go}
+            masked={p.mask || p.privacy}
+          />
+        )}
         {page === 12 && (
           <Command
             {...{ state, mapProps, go, open, now, err, wall, setWall }}
@@ -1852,6 +1886,7 @@ function SettingsForm({ page, config, health, demo, action, usage }) {
           <FeedSettings config={c} change={change} demo={demo} />
           <ReviewSettings config={c} change={change} demo={demo} />
           <h3>Intelligence providers</h3>
+          <ProviderTests action={action} disabled={demo || !!draft || saving} />
           {field(
             "staleHours",
             "Warn when evidence is older than (hours)",

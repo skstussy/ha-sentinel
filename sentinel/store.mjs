@@ -1,3 +1,4 @@
+import { activity } from "./activity.mjs";
 import { centre } from "./centre.mjs";
 import { casebook, snapshot, checks } from "./operations.mjs";
 import { DatabaseSync } from "node:sqlite";
@@ -22,8 +23,16 @@ function verdict(provider, row) {
     GreyNoise: ["noise"],
     Tor: ["tor"],
     X4BNet: ["vpn"],
-    ProxyCheck: ["vpn", "proxy", "tor", "cloud"],
-    "ipapi.is": ["vpn", "proxy", "tor", "cloud", "relay"],
+    ProxyCheck: ["vpn", "proxy", "tor", "cloud", "residentialProxy"],
+    "ipapi.is": [
+      "vpn",
+      "proxy",
+      "tor",
+      "cloud",
+      "relay",
+      "residentialProxy",
+      "mobile",
+    ],
     ExoneraTor: ["historicalRelay", "historicalExit"],
     IPinfo: ["vpn", "proxy", "tor", "relay"],
   };
@@ -97,6 +106,8 @@ export function database(
  CREATE TEMP VIEW monitor_events AS SELECT * FROM events WHERE id NOT IN (SELECT id FROM archived_tests);
  CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,time INTEGER,actor TEXT,action TEXT,target TEXT);`);
   const q = (sql) => db.prepare(sql);
+  const activityLog = activity(db);
+  activityLog.recover();
   const saved = JSON.parse(q("SELECT data FROM config").get()?.data || "null");
   // Preserve previously enabled automatic providers on upgrade. Fresh installs are local only.
   if (
@@ -181,6 +192,7 @@ export function database(
   function purge() {
     const cutoff = Date.now() - config.retention * day;
     hub.purge(cutoff);
+    activityLog.purge(cutoff);
     q("DELETE FROM provider_cache WHERE expires<=? OR observed<=?").run(
       Date.now(),
       Date.now() - config.cacheHours * 3600000,
@@ -233,6 +245,7 @@ export function database(
     ).all(Date.now());
     return {
       all,
+      activity: activityLog.snapshot(Date.now() - config.retention * day),
       totals: snapshot({ db, sensors, config }, health, native).values,
       cases: cases.list(),
       files: hub.summary(),
@@ -498,6 +511,7 @@ export function database(
     state,
     action,
     purge,
+    activity: activityLog,
     policy,
     protectedSource: (address) => matches(address, protectedRanges),
     record,

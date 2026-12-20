@@ -1,3 +1,13 @@
+# 2.0.7
+
+- Follow a Basic or Advanced setup guide, search contextual help and open plain-language explanations. The dashboard adds responsive case cards, progress indicators and motion that respects reduced motion and low-resource settings.
+- Search and page through case files, sort by risk, compare two sources and review local evidence for possible device matches. The checklist never grants access or changes bans.
+- Compare saved evidence with current review signals on the historical map. Highlight a shared ASN, select a country and replay changes to provider assessments and local listings. Listing history starts when observed.
+- Preview cache reuse and estimated requests before bulk investigations, scheduled reviews and provider tests. Test enabled providers without adding login events. Check quota gauges, timing, cache reuse, file download history and recent batch outcomes in System Health.
+- Pause, resume or request scheduled reviews within existing limits. Overdue jobs gain priority, and expired evidence no longer pushes an existing deadline further away. Interrupted manual batches remain visible after restart.
+
+Back up before updating. Update the app in Settings → Apps and the companion in HACS. Restart Home Assistant for the companion and check both versions in System Health. Home Assistant remains the default theme with Midnight Sentinel selectable. Existing provider settings remain in place.
+
 # 2.0.6
 
 - Compare recent VPN exits, server infrastructure, suspected VPNs and disputed results separately from abuse confidence. A missing X4BNet range now counts as unknown. See ipapi.is detection types and ProxyCheck activity dates when supplied.

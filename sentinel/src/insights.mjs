@@ -212,6 +212,7 @@ export function reputation(rows, ban, history = [], initial) {
       ["vpn_server", "exit_node"].includes(data.vpnKind)
     )
       row.vpnKind = data.vpnKind;
+    if (Number.isSafeInteger(data.vpnSeen)) row.vpnSeen = data.vpnSeen;
     if (["IP Tools", "Recovered cache"].includes(data.origin))
       row.origin = data.origin;
     // Offline database lookups are repeatable reads, not provider checks.
@@ -244,6 +245,7 @@ export function reputation(rows, ban, history = [], initial) {
     noise,
     vpn,
     vpnKind,
+    vpnSeen,
     proxy,
     relay,
     origin,
@@ -293,7 +295,125 @@ export function reputation(rows, ban, history = [], initial) {
       score: abuse,
       reports,
       ...(origin && { origin }),
+      ...(vpn != null && { vpn, vpnKind, vpnSeen }),
     });
   }
   return series.sort((a, b) => b.at - a.at || a.name.localeCompare(b.name));
+}
+
+// Observed network characteristics are independent of abuse and login scores.
+export function networkContext(record = {}, profile = {}) {
+  const rows =
+    record.networkEvidence ||
+    Object.values(record.review || {})
+      .map((r) => r.evidence)
+      .filter(Boolean);
+  const all = [
+    record,
+    ...rows,
+    ...Object.values(record.observations || {}),
+    profile.signals || {},
+  ].filter(Boolean);
+  const operator = all
+    .flatMap((r) => [r.org, r.isp, r.owner])
+    .find(
+      (name) =>
+        typeof name === "string" &&
+        /\b(amazon (?:aws|web services|technologies)|google cloud|microsoft azure|digitalocean|linode|akamai connected cloud|ovh(?:cloud)?|hetzner|vultr|cloudflare|oracle cloud|contabo)\b/i.test(
+          name,
+        ),
+    );
+  const hosting =
+    !!operator ||
+    all.some(
+      (o) =>
+        o.cloud === true ||
+        o.hosting === true ||
+        !!(typeof o.hosting === "string" && o.hosting.trim()) ||
+        o.networkType === "Data Center/Web Hosting/Transit",
+    );
+  const residential = all.some(
+    (o) =>
+      o.residential === true ||
+      o.mobile === true ||
+      ["Residential ISP", "Mobile ISP", "Fixed Line ISP"].includes(
+        o.networkType,
+      ),
+  );
+  const tags = [];
+  if (hosting) tags.push("Hosting");
+  if (residential) tags.push("Residential or mobile");
+  for (const [key, name] of [
+    ["vpn", "VPN"],
+    ["proxy", "Proxy"],
+    ["residentialProxy", "Residential proxy"],
+    ["tor", "Tor exit"],
+    ["relay", "Privacy relay"],
+  ]) {
+    if (
+      profile.signals?.[key] ??
+      (key === "vpn" && profile.positive != null
+        ? profile.positive > 0
+        : all.some((r) => r[key] === true))
+    )
+      tags.push(name);
+  }
+  return { hosting, residential, operator, tags };
+}
+
+export function decisionClues(state, ip, rows, ban, facts) {
+  const logs = rows.filter(
+    (e) => e.source === "Home Assistant log" && e.ip === ip,
+  );
+  const near = ban?.time
+    ? logs.filter((e) => Math.abs(e.time - ban.time) <= 900000)
+    : [];
+  const clients = new Map();
+  for (const r of logs)
+    if (r.agent) clients.set(r.agent, (clients.get(r.agent) || 0) + 1);
+  const devices = (state.registry || []).filter(
+    (d) => d.kind === "Device" && d.target === ip,
+  );
+  const same = (d, e) =>
+    !!(d.agent && e.agent && d.agent.toLowerCase() === e.agent.toLowerCase());
+  const linked = near.some((e) => devices.some((d) => same(d, e)));
+  const networks = new Set(
+    (state.registry || [])
+      .filter((d) => d.kind === "Device")
+      .map((d) => d.target),
+  );
+  const agents = new Set([...clients.keys()].map((x) => x.toLowerCase()));
+  const peer = state.all.find(
+    (e) =>
+      e.ip !== ip &&
+      networks.has(e.ip) &&
+      facts.asn &&
+      String(e.asn) === String(facts.asn) &&
+      e.source === "Home Assistant log" &&
+      e.agent &&
+      agents.has(e.agent.toLowerCase()),
+  );
+  const stale = logs.filter(
+    (e) =>
+      ["Token exchange", "WebSocket"].includes(e.method) &&
+      e.time >= state.now - 7 * day,
+  );
+  const repeated = new Map();
+  const recurring = stale.some((e) => {
+    if (!e.agent) return false;
+    const k = e.agent.toLowerCase();
+    repeated.set(k, (repeated.get(k) || 0) + 1);
+    return repeated.get(k) >= 3;
+  });
+  return {
+    logs: logs.length,
+    near: near.length,
+    linked,
+    registered: !!devices.length,
+    peer: !!peer,
+    recurring,
+    clients: [...clients].sort((a, b) => b[1] - a[1]).slice(0, 5),
+    mismatch:
+      devices.some((d) => d.agent) && near.some((e) => e.agent) && !linked,
+  };
 }

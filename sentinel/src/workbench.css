@@ -1,0 +1,341 @@
+.workStart,
+.workActivity,
+.workAssessment,
+.workTests,
+.workEstimate {
+  --wash: color-mix(in srgb, var(--accent) 9%, transparent);
+  padding: clamp(14px, 2vw, 22px);
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--line));
+  border-radius: 16px;
+  background:
+    linear-gradient(118deg, var(--wash), transparent 64%), var(--card);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  min-width: 0;
+  line-height: 1.48;
+}
+.workAssessment > strong {
+  font-size: clamp(18px, 1.6vw, 24px);
+  letter-spacing: -0.025em;
+}
+.workActivity,
+.workTests,
+.workStart {
+  margin-block: 14px;
+}
+.workStart strong,
+.workAssessment .opsHead b,
+.workActivity h3,
+.workAdvice,
+.workLine,
+.workToggle,
+.workPills,
+.workSteps {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.workSteps {
+  margin: 14px 0;
+}
+.workSteps button,
+.workToggle button,
+.workLine,
+.workChips button {
+  color: var(--ink);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  border: 0;
+  border-radius: 8px;
+  padding: 7px 12px;
+}
+.workSteps button {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  height: 38px;
+  border-bottom: 2px solid var(--line);
+}
+.workSteps button[data-done="true"] {
+  color: var(--accent);
+}
+.workSteps button[aria-current="step"] {
+  border-bottom-color: var(--accent);
+  background: var(--touch);
+}
+.workToggle,
+.workPills,
+.workChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.workToggle {
+  background: var(--surface);
+  padding: 4px;
+  border-radius: 12px;
+  font-size: 13px;
+}
+.workToggle button[aria-pressed="true"],
+.workChips button[aria-pressed="true"],
+.workLine:hover,
+.workChips button:hover {
+  background: var(--touch);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.workAdvice {
+  align-items: start;
+  font-size: 14px;
+  background: var(--surface);
+  border-inline-start: 3px solid var(--accent);
+  border-radius: 4px 10px 10px 4px;
+  padding: 12px;
+}
+.workAdvice svg,
+.workStart svg,
+.workAssessment svg,
+.workActivity svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.workReason {
+  display: grid;
+  grid-template-columns: minmax(80px, 22%) minmax(0, 1fr);
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding-block: 12px;
+  font-size: 14px;
+}
+.workAssessment details label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0;
+}
+.workAssessment input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  accent-color: var(--accent);
+}
+.workProgress progress,
+.workGauge meter,
+.workCompare select,
+.workGauge {
+  display: block;
+  width: 100%;
+  accent-color: var(--accent);
+}
+.workProgress progress {
+  height: 7px;
+}
+.workPills span,
+.workState,
+.workChips button {
+  display: inline-block;
+  border-radius: 9px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.workQuota {
+  flex-wrap: wrap;
+}
+.workQuota .workGauge {
+  order: 3;
+  flex: 1 0 100%;
+}
+.workQuota .workGauge span {
+  flex: 1;
+  min-width: 82px;
+}
+.workTiles,
+.workCompare > div {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(125px, 100%), 1fr));
+}
+.workTiles > span,
+.workCompare section {
+  display: grid;
+  align-content: start;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  gap: 3px;
+}
+.workTiles b {
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+}
+.workCompare > div {
+  margin-top: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  font-size: 14px;
+}
+.workCompare section:first-child {
+  background: var(--touch);
+}
+.workCase small,
+.workActivity small,
+.workEstimate small,
+.workGauge small {
+  display: block;
+  color: var(--subtle);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.workEstimate {
+  padding: 14px;
+  font-size: 14px;
+}
+.workScroll {
+  max-height: 320px;
+  overflow: auto;
+}
+.workLine {
+  text-align: start;
+  justify-content: space-between;
+  width: 100%;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.workSkeleton {
+  display: grid;
+  gap: 10px;
+  width: min(380px, 100%);
+}
+.workSkeleton i {
+  display: block;
+  height: 11px;
+  background: linear-gradient(
+    95deg,
+    var(--surface) 30%,
+    var(--touch),
+    var(--surface) 70%
+  );
+  background-size: 240% 100%;
+  border-radius: 8px;
+}
+.workSkeleton i:last-child {
+  width: 65%;
+}
+.workChips {
+  padding: 8px 0;
+  align-items: center;
+}
+.workChips span {
+  color: var(--subtle);
+  font-size: 13px;
+}
+.workMarkers {
+  position: relative;
+  height: 13px;
+  margin-inline: 9px;
+}
+.workMarkers i {
+  position: absolute;
+  width: 3px;
+  height: 8px;
+  background: var(--accent);
+  opacity: 0.45;
+  border-radius: 3px;
+}
+.workMarkers i[data-now="true"] {
+  opacity: 1;
+  height: 12px;
+}
+.workCase .evChecks .workMarkers {
+  display: block;
+}
+.pin.networkPin {
+  filter: drop-shadow(0 0 5px var(--accent));
+}
+.pin.networkPin > circle:first-of-type {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+@media (max-width: 850px) {
+  .caseGrid > .stack2.workCase {
+    display: flex;
+    grid-row: 2;
+  }
+  .workCase .opsHead {
+    flex-wrap: wrap;
+  }
+  .workTiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .workAssessment .workToggle {
+    width: 100%;
+  }
+  .workToggle button {
+    flex: 1;
+    padding: 8px;
+  }
+}
+@keyframes workEnter {
+  from {
+    opacity: 0.55;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes workShine {
+  to {
+    background-position: -240% 0;
+  }
+}
+@keyframes workPulse {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 24%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 8px transparent;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-calm="true"])
+    :is(
+      .workCase article,
+      .workCompare > div,
+      .workReason,
+      .workTiles,
+      .workEstimate,
+      .workAssessment > strong,
+      .workMarkers,
+      .evFrame
+    ) {
+    animation: workEnter 0.28s ease-out both;
+  }
+  html:not([data-calm="true"]) .workSkeleton i {
+    animation: workShine 1.4s infinite linear;
+  }
+  html:not([data-calm="true"])
+    :is(
+      .workToggle button,
+      .workChips button,
+      .caseList button,
+      .workSteps button
+    ) {
+    transition:
+      background 0.2s ease,
+      box-shadow 0.2s ease;
+  }
+  html:not([data-calm="true"])
+    :is(
+      .caseList button[aria-pressed="true"],
+      .workState,
+      .workMarkers i[data-now="true"]
+    ) {
+    animation: workPulse 0.7s ease-out;
+  }
+}

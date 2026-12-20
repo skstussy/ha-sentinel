@@ -54,6 +54,7 @@ export async function proxyCheck(address, key, request) {
   return signals({
     vpn: bool(d.vpn),
     proxy: bool(d.proxy),
+    residentialProxy: bool(d.residential_proxy),
     tor: bool(d.tor),
     cloud: bool(d.hosting),
     anonymous: bool(d.anonymous),
@@ -99,6 +100,7 @@ export async function ipapi(address, key, request) {
   return signals({
     vpn,
     proxy: bool(d.is_proxy),
+    residentialProxy: bool(d.is_residential_proxy),
     tor: bool(d.is_tor),
     cloud: bool(d.is_datacenter),
     mobile: bool(d.is_mobile),

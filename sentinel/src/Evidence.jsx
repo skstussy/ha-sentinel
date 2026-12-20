@@ -141,11 +141,13 @@ export function Schedule({ state }) {
       <div>
         <b>
           Scheduled ban reviews ·{" "}
-          {s.enabled.length
-            ? "Active"
-            : state.config.reviewAuto
-              ? "Waiting for Active mode and selected providers"
-              : "Off"}
+          {s.paused
+            ? "Paused"
+            : s.enabled.length
+              ? "Active"
+              : state.config.reviewAuto
+                ? "Waiting for Active mode and selected providers"
+                : "Off"}
         </b>
         <small>
           {s.used} of {state.config.reviewDaily} addresses reviewed
@@ -168,8 +170,8 @@ export function Schedule({ state }) {
               : s.ready
                 ? "Checks are queued. Each provider’s limits still apply."
                 : "Nothing is due yet. Recent checks count toward the schedule."}{" "}
-            Manual checks use provider quotas and leave the automatic address
-            budget unchanged.
+            Review now shares the schedule budget. IP Tools uses provider quotas
+            independently of this address budget.
           </small>
         )}
         <Help topic="schedule" label="Explain review timing" />
@@ -468,6 +470,17 @@ export function Signals({ profile: p, compact = false, state, threat }) {
               {r.service && r.name !== r.service ? " · " + r.service : ""}
               <small>
                 {date(r.at)}
+                {r.at > 0 &&
+                  " · " +
+                    Math.max(0, Math.floor((state.now - r.at) / 3600000)) +
+                    "h old"}
+                {r.recent
+                  ? " · Recent exit"
+                  : r.infra
+                    ? " · Infrastructure range"
+                    : r.vote
+                      ? " · Direct signal"
+                      : " · Context only"}
                 {r.stale ? " · Stale or undated" : ""}
               </small>
             </div>
@@ -510,31 +523,99 @@ export function ToolSignals({ r, state }) {
   );
 }
 
-function Checks({ series, banned, history, eventTime }) {
-  const list = useMemo(
-    () =>
-      [
-        ...series,
-        ...(eventTime
-          ? [
-              {
-                at: eventTime,
-                name: "Latest failure",
-                label: "Recorded event time",
-              },
-            ]
-          : []),
-        ...(banned
-          ? [{ at: banned, name: "HA ban", label: "Recorded ban time" }]
-          : []),
-        ...(history?.hits || []).map((h) => ({
-          at: h.at,
-          name: h.operator,
-          label: "Listed in the preceding local snapshot",
-        })),
-      ].sort((a, b) => a.at - b.at),
-    [series, banned, history, eventTime],
-  );
+function Checks({
+  series,
+  banned,
+  history,
+  eventTime,
+  api,
+  ip,
+  hours,
+  revision,
+}) {
+  const [entries, load] = useState([]),
+    [delta, changes] = useState(false);
+  const [failed, error] = useState(false);
+  useEffect(() => {
+    let ignore = false;
+    api("listings?ip=" + encodeURIComponent(ip))
+      .then((r) => {
+        if (!ignore && Array.isArray(r)) load(r);
+      })
+      .catch(() => {
+        if (!ignore) error(true);
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [ip, revision, series[0]?.at]);
+
+  const list = useMemo(() => {
+    const last = new Map(),
+      observed = {},
+      listings = new Set();
+    let previous;
+    return [
+      ...series,
+      ...entries
+        .slice()
+        .reverse()
+        .map((r) => {
+          const known = listings.has(r.source);
+          listings.add(r.source);
+          return {
+            at: r.at,
+            name: r.source,
+            label: r.score
+              ? (known
+                  ? "Listing observed · "
+                  : "First retained local listing · ") + r.score
+              : "No longer listed",
+          };
+        }),
+      ...(eventTime
+        ? [
+            {
+              at: eventTime,
+              name: "Latest failure",
+              label: "Recorded event time",
+            },
+          ]
+        : []),
+      ...(banned
+        ? [{ at: banned, name: "HA ban", label: "Recorded ban time" }]
+        : []),
+      ...(history?.hits || []).map((h) => ({
+        at: h.at,
+        name: h.operator,
+        label: "Listed in the preceding local snapshot",
+      })),
+    ]
+      .sort((a, b) => a.at - b.at)
+      .map((r) => {
+        if (r.vpn == null) return r;
+        observed[r.name] = r;
+        const verdict = vpnProfile(observed, {}, r.at, hours).label;
+        const transition =
+          previous && previous !== verdict
+            ? previous + " → " + verdict
+            : verdict;
+        const changed = !!previous && previous !== verdict;
+        previous = verdict;
+        return { ...r, transition, changed };
+      })
+      .filter((r) => {
+        if (!delta) return true;
+        const prior = last.get(r.name);
+        last.set(r.name, r);
+        return (
+          !prior ||
+          r.changed ||
+          prior.label !== r.label ||
+          prior.reports !== r.reports
+        );
+      });
+  }, [series, banned, history, eventTime, entries, delta, hours]);
   const [pos, seek] = useState(null),
     [running, play] = useState(false);
   const index = Math.min(pos ?? list.length - 1, list.length - 1);
@@ -584,9 +665,37 @@ function Checks({ series, banned, history, eventTime }) {
           }}
         />
       )}
+      {failed && <small>Listing history unavailable</small>}
+      {list.length > 1 && (
+        <div className="workMarkers" aria-hidden="true">
+          {list.map((v, i) =>
+            i === index || i % Math.ceil(list.length / 100) === 0 ? (
+              <i
+                key={i}
+                data-now={i === index}
+                style={{ left: (i * 100) / (list.length - 1) + "%" }}
+              />
+            ) : null,
+          )}
+        </div>
+      )}
+      <button
+        className="btn"
+        aria-pressed={delta}
+        onClick={() => {
+          changes(!delta);
+          play(false);
+          seek(null);
+        }}
+      >
+        Changes only
+      </button>
       <div key={index} className="evFrame">
         <b>{row.name}</b>
         <span>{row.label || "Provider check"}</span>
+        {row.transition && (
+          <small>Provider evidence at this check · {row.transition}</small>
+        )}
         <small>{date(row.at)}</small>
       </div>
       {(banned || eventTime) && (
@@ -672,7 +781,16 @@ function Links({ state, ip, select }) {
   );
 }
 
-export function CaseEvidence({ state, ip, rows, facts, ban, series, select }) {
+export function CaseEvidence({
+  state,
+  ip,
+  rows,
+  facts,
+  ban,
+  series,
+  select,
+  api,
+}) {
   const p = state.profiles?.[ip];
   const abuse = p?.abuse ?? facts.abuse;
   const changes = state.updates?.filter((u) => u.ip === ip) || [];
@@ -714,7 +832,7 @@ export function CaseEvidence({ state, ip, rows, facts, ban, series, select }) {
       )}
       {(note || changes.length > 0 || active.length > 0) && (
         <section className="evBrief">
-          <b>Investigation summary</b>
+          <b>Recent activity and changes</b>
           <p>
             {repeated} loaded failures in 24 hours · {active.length} current
             threat feed matches. {note}
@@ -735,6 +853,10 @@ export function CaseEvidence({ state, ip, rows, facts, ban, series, select }) {
         </small>
       )}
       <Checks
+        hours={state.config.staleHours}
+        revision={state.feedHealth?.files?.map((f) => f.checked).join()}
+        api={api}
+        ip={ip}
         series={series}
         banned={ban?.time}
         history={ban?.time ? p?.historical : rows[0]?.serverHistory}

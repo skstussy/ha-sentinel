@@ -161,6 +161,8 @@ export function FeedSettings({ config: c, change, demo }) {
 }
 
 export function FeedDashboard({ state, action }) {
+  const [filter, set] = React.useState("");
+
   const {
     files = [],
     checked,
@@ -203,37 +205,73 @@ export function FeedDashboard({ state, action }) {
             failures and persist across restarts.
           </small>
           <div className="feedOptions">
-            {files.map((f) => (
-              <div key={f.id}>
-                <b>
-                  {f.id} · {f.state}
-                </b>
-                <small>
-                  {f.count.toLocaleString()} records · {f.requests} requests ·{" "}
-                  {f.unchanged} unchanged
-                </small>
-                <small>
-                  {f.checked
-                    ? "Validated " + stamp(f.checked)
-                    : "Awaiting first valid file"}
-                </small>
-                <small>
-                  {f.attempt > 0 && (
-                    <>
-                      Last attempt {stamp(f.attempt)}
-                      <br />
-                    </>
-                  )}
-                  {f.next > now ? "Eligible " + stamp(f.next) : "Due now"}
-                  {f.problem ? " · " + f.problem : ""}
-                </small>
-                {f.attribution && (
+            <select
+              aria-label="Feed availability"
+              value={filter}
+              onChange={(e) => set(e.target.value)}
+            >
+              <option value="">All files</option>
+              <option value="ready">Ready</option>
+              <option value="attention">Needs attention</option>
+            </select>
+            {files
+              .filter(
+                (f) =>
+                  !filter || (filter === "ready") === (f.state === "Ready"),
+              )
+              .map((f) => (
+                <div key={f.id}>
+                  <b>
+                    {f.id} · {f.state}
+                  </b>
                   <small>
-                    {f.attribution} · {stamp(f.published)}
+                    {f.checked > 0 && (
+                      <meter
+                        aria-label={f.id + " refresh interval elapsed"}
+                        value={Math.max(0, now - f.checked)}
+                        max={state.config.feedHours * 3600000}
+                      />
+                    )}
+                    {f.stale
+                      ? "Last valid copy only. Stale results cannot raise review priority. "
+                      : !f.usable
+                        ? "No usable file. Absence of a match is inconclusive. "
+                        : ""}
+                    {f.count.toLocaleString()} records · {f.requests} requests ·{" "}
+                    {f.unchanged} unchanged
                   </small>
-                )}
-              </div>
-            ))}
+                  <small>
+                    {f.checked
+                      ? "Validated " + stamp(f.checked)
+                      : "Awaiting first valid file"}
+                  </small>
+                  <small>
+                    {f.attempt > 0 && (
+                      <>
+                        Last attempt {stamp(f.attempt)}
+                        <br />
+                      </>
+                    )}
+                    {f.next > now ? "Eligible " + stamp(f.next) : "Due now"}
+                    {f.problem ? " · " + f.problem : ""}
+                  </small>
+                  {!!f.downloads?.length && (
+                    <details>
+                      <summary>Download history</summary>
+                      {f.downloads.map((r) => (
+                        <small key={r.at}>
+                          {stamp(r.at)} · {r.outcome}
+                        </small>
+                      ))}
+                    </details>
+                  )}
+                  {f.attribution && (
+                    <small>
+                      {f.attribution} · {stamp(f.published)}
+                    </small>
+                  )}
+                </div>
+              ))}
           </div>
           <button
             type="button"

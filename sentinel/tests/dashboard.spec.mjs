@@ -151,6 +151,13 @@ test("provider buttons use saved settings and cache without recording failures",
     await button.click();
     await expect(row).toContainText("Cached");
     await expect(row).toContainText("No new request");
+    await p.getByRole("button", { name: "Test all enabled providers" }).click();
+    await expect(p.locator(".workTests")).toContainText(
+      "1 reusable result · up to 0 external requests",
+    );
+    await p.getByRole("button", { name: "Run provider tests" }).click();
+    await expect(p.locator(".workTests")).toContainText("AbuseIPDB · Cached");
+    expect(calls).toBe(1);
     expect(await row.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
       true,
     );
@@ -222,6 +229,29 @@ test("provider buttons use saved settings and cache without recording failures",
     await expect(timeline).toContainText("12% abuse confidence · 6 reports");
     expect(calls).toBe(1);
     expect(app.store.sensors().failed_logins).toBe(0);
+    {
+      const config = {
+        ...app.store.config,
+        reviewAuto: true,
+        reviewServices: ["AbuseIPDB"],
+      };
+      expect(
+        app.store.action({ action: "settings", config }, "test"),
+      ).toBeUndefined();
+      await p.getByTitle("Refresh data").click();
+      await p.locator("nav").getByText("System Health").click();
+      const panel = p.locator(".workActivity");
+      await expect(panel).toContainText("Investigation activity");
+      await expect(
+        p.locator(".workGauge").filter({ hasText: "lookups avoided" }).first(),
+      ).toContainText("cache hit rate");
+      await panel.getByText("Pause reviews").click();
+      await panel.getByText("Resume reviews").click();
+      await expect(panel).toContainText("Pause reviews");
+      await panel.getByText(/Manual investigation history/).click();
+      await expect(panel).toContainText("1 cached");
+      expect(calls).toBe(1);
+    }
   } finally {
     globalThis.fetch = realFetch;
     server.close();
@@ -324,6 +354,9 @@ test("bulk investigations, privacy, trends, filtered links and local comparison"
     for (const name of [...ips, "Bulk · IPinfo", "Bulk · AbuseIPDB"])
       await p.getByRole("checkbox", { name, exact: true }).check();
     p.once("dialog", (d) => d.accept());
+    await expect(p.locator(".bulkTools .workEstimate")).toContainText(
+      "up to 4 external requests",
+    );
     await p.getByText("Queue 2 sources").click();
     await expect(tools).toContainText("Batch · 2 of 2 finished", {
       timeout: 10000,
@@ -1430,4 +1463,68 @@ test("page help offers searchable explanations without losing settings or exposi
   await expect(guide).toContainText("Active with nothing due");
   await guide.getByRole("button", { name: "Close help" }).click();
   await expect(p.getByText("Save changes", { exact: true })).toBeVisible();
+});
+
+test("guided setup, paged case comparison, evidence mode, saved selection and replay scope", async ({
+  page: p,
+}) => {
+  await loadReviews(p, 27, (items) => {
+    items[0].review.GeoLite2.evidence.org = "Example Test Operator";
+    items[0].review.AbuseIPDB = {
+      evidence: { at: Date.now(), networkType: "Mobile ISP", abuse: 18 },
+    };
+  });
+  const nav = (name) =>
+    p.locator("nav").getByText(name, { exact: true }).click();
+  await nav("Overview");
+  const guide = p.locator(".workStart");
+  await guide.getByRole("button", { name: "Advanced", exact: true }).click();
+  await guide.getByRole("button", { name: "Next step" }).click();
+  await expect(guide).toContainText("Verify log forwarding");
+  await nav("Investigation Centre");
+  const cases = p.locator(".caseList button");
+  await expect(cases).toHaveCount(25);
+  const draft = p.getByLabel("Investigation note");
+  await draft.fill("Example draft");
+  await p.getByLabel("Filter case sources").fill("192.0.2.27");
+  await expect(draft).toHaveValue("Example draft");
+  await p.getByLabel("Filter case sources").fill("");
+  await p.getByRole("button", { name: "Next page" }).click();
+  await expect(cases).toHaveCount(2);
+  await p.getByLabel("Filter case sources").fill("AS64500");
+  await expect(cases).toHaveCount(25);
+  await p.getByLabel("Filter case sources").fill("test operator");
+  await expect(cases).toHaveCount(1);
+  await cases.first().click();
+  await p.getByRole("button", { name: "Advanced evidence" }).click();
+  await expect(p.locator(".workReason")).toHaveCount(4);
+  await p.getByLabel("Compare with another source").selectOption("192.0.2.2");
+  await expect(p.locator(".workCompare section")).toHaveCount(2);
+  await nav("Overview");
+  await expect(guide).toContainText("Verify log forwarding");
+  await nav("Investigation Centre");
+  await expect(p.getByLabel("Filter case sources")).toHaveValue(
+    "test operator",
+  );
+  await p.getByLabel("Filter case sources").fill("");
+  await p.getByRole("button", { name: "Next case", exact: true }).click();
+  await expect(p.locator(".caseGrid article h2").first()).toContainText(
+    "192.0.2.2",
+  );
+  await p.setViewportSize({ width: 375, height: 812 });
+  expect(
+    await p.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    ),
+  ).toBeLessThanOrEqual(1);
+  await p.setViewportSize({ width: 1440, height: 960 });
+  await nav("Attack Map");
+  await p
+    .getByRole("button", { name: "Historical replay", exact: true })
+    .click();
+  await p.getByRole("button", { name: "Current review", exact: true }).click();
+  await p.getByRole("button", { name: "Highlight shared ASN" }).click();
+  await expect(p.locator(".workChips")).toContainText(["", "AS64500"]);
+  await p.getByTitle("Screenshot privacy").click();
+  await expect(p.getByText("Highlight shared ASN")).toHaveCount(0);
 });

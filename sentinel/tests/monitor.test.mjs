@@ -303,3 +303,83 @@ test("latest observations win, changes and alerts exclude initial baselines", as
   assert.equal(f.alerts(), 1);
   assert.equal(f.calls(), 0);
 });
+
+test("cache preview costs no requests and respects shared lists and cached verdicts", async (t) => {
+  const f = rig(t);
+  f.c.osintMode = "active";
+  f.save();
+  const service = "ipapi.is";
+  const preview = () =>
+    f.intel.preview(
+      [ip, ip, "1.1.1.1"],
+      [service, "Tor", "RDAP", "X4BNet", "GeoLite2"],
+    );
+  const before = await preview();
+  assert.deepEqual(
+    before.map((r) => r.requests),
+    [2, 1, 4, 1, 0],
+  );
+  assert.equal(f.calls(), 0);
+  assert.equal(f.budget.usage()[service].used.day, 0);
+  assert.equal(f.store.activity.snapshot(0).totals[service], undefined);
+  await f.intel(ip, [service]);
+  const [r] = await preview();
+  assert.equal(r.hits, 1);
+  assert.equal(r.requests, 1);
+  await f.intel(ip, [service]);
+  assert.equal(f.calls(), 1);
+  const stats = f.store.activity.snapshot(0).totals[service];
+  assert.equal(stats.hits, 1);
+  assert.equal(stats.fresh, 1);
+  assert.equal(f.store.sensors().failed_logins, 0);
+});
+test("schedule pause persists and review now reuses cache within daily allowance", async (t) => {
+  const f = rig(t);
+  f.c.osintMode = "active";
+  f.save();
+  let svc = f.restart();
+  svc.pause(true);
+  svc.stop();
+  svc = f.restart();
+  const view = () =>
+    svc.dashboard({ all: [] }, f.reviews.state(), { threats: {} }).schedule;
+  assert.ok(view().paused);
+  assert.equal(svc.request(), 0);
+  await svc.tick();
+  assert.equal(f.calls(), 0);
+  svc.pause(false);
+  await svc.tick();
+  assert.equal(f.calls(), 1);
+  f.advance(60000);
+  assert.equal(svc.request(), 2);
+  await svc.tick();
+  assert.equal(f.calls(), 1);
+  assert.equal(view().used, 1);
+  assert.ok(view().upcoming.some((r) => r.reason === "Daily budget"));
+  assert.equal(f.store.activity.snapshot(0).totals["ipapi.is"].hits, 1);
+  assert.equal(f.store.sensors().failed_logins, 0);
+  svc.stop();
+});
+test("older overdue work outranks new high priority and pinned deadlines survive stale evidence", async (t) => {
+  const f = rig(t),
+    now = Date.now();
+  f.c.osintMode = "active";
+  f.c.staleHours = 1;
+  f.save();
+  const svc = f.restart();
+  const view = () =>
+    svc.dashboard({ all: [] }, f.reviews.state(), { threats: {} });
+  f.items[0].review = {
+    "ipapi.is": { evidence: { at: now, vpn: false } },
+    AbuseIPDB: { evidence: { at: now, abuse: 95 } },
+  };
+  f.items[1].banned = now - 2 * day;
+  await svc.tick();
+  assert.equal(f.store.reputation("1.1.1.1").length, 1);
+  const pinned = view().schedule.upcoming.find((j) => j.ip === ip).due;
+  f.advance(3 * 3600000);
+  assert.equal(view().profiles[ip].tier, "Routine");
+  assert.equal(view().schedule.upcoming.find((j) => j.ip === ip).due, pinned);
+  assert.equal(pinned, now + f.c.reviewHigh * 3600000);
+  svc.stop();
+});

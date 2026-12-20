@@ -25,6 +25,11 @@ const command = z.union([
     date: z.iso.date(),
     confirmed: z.literal(true),
   }),
+  z.strictObject({
+    preview: z.literal(true),
+    ips: z.array(target).min(1).max(24),
+    providers: z.array(z.enum(providerNames)).min(1).max(providerNames.length),
+  }),
   z.strictObject({ cancel: z.uuid() }),
   z.strictObject({ cancelBatch: z.uuid() }),
   z.strictObject({
@@ -119,6 +124,7 @@ export function ipTools(
         if (job.batch && !retained(job.ip)) {
           job.phase = "Source no longer retained";
           job.end = Date.now();
+          store.activity.job(job);
           continue;
         }
         job.phase = "Running";
@@ -189,6 +195,7 @@ export function ipTools(
           if (closed || job.end) break;
           job.status[provider] = status;
           job.done++;
+          store.activity.job(job);
         }
         if (!job.end) {
           job.current = "";
@@ -200,6 +207,7 @@ export function ipTools(
             job.phase = "Waiting for quota";
             job.retryAt = Math.min(...Object.values(job.waits));
           }
+          store.activity.job(job);
         }
       }
     } finally {
@@ -468,6 +476,7 @@ export function ipTools(
         for (const job of pending) {
           job.end = Date.now();
           job.phase = "Stopped";
+          store.activity.job(job);
           job.current = "";
           delete job.retryAt;
         }
@@ -501,6 +510,8 @@ export function ipTools(
           error:
             "Active OSINT requires a public IP and saved external providers.",
         };
+      if (parsed.data.preview)
+        return { estimate: await intel.preview(addresses, providers) };
       const current = list();
       if (current.some((j) => addresses.includes(j.ip) && !j.end))
         return { error: "Already queued." };
@@ -525,6 +536,7 @@ export function ipTools(
           start: Date.now(),
         };
         jobs.set(job.id, job);
+        store.activity.job(job);
         ids.push(job.id);
       }
       void processQueue();

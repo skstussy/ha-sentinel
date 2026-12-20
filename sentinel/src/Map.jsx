@@ -62,6 +62,7 @@ const dots = (
   </g>
 );
 export function World({
+  focusASN,
   events,
   config,
   open,
@@ -930,6 +931,12 @@ export function World({
                 <g
                   className={
                     "pin" +
+                    (focusASN &&
+                    [...point.members.values()].some(
+                      (m) => m.latest.asn === focusASN,
+                    )
+                      ? " networkPin"
+                      : "") +
                     (multiple ? " clusterPin" : "") +
                     (selection && highlight && point.members.has(highlight)
                       ? " linkedPin"
