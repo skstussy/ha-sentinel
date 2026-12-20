@@ -30,6 +30,7 @@ jobs:
       - run: python tools/release.py
   containers:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
@@ -38,8 +39,9 @@ jobs:
       - run: docker build -t ha-sentinel:check sentinel
       - name: Test isolated container startup
         run: |
+          trap 'docker logs sentinel' EXIT
           docker run -d --name sentinel --user node --read-only --tmpfs /data:uid=1000,gid=1000 -p 127.0.0.1:8099:8099 -e DEMO=true -e ADMIN_PASSWORD="$(openssl rand -hex 32)" ha-sentinel:check
-          curl --retry 12 --retry-connrefused --retry-delay 2 -fsS http://127.0.0.1:8099/ | grep 'HA Sentinel'
+          curl --retry 12 --retry-all-errors --retry-delay 2 -fsS http://127.0.0.1:8099/ | grep 'HA Sentinel'
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8099/api/state)" = 401
   hassfest:
     runs-on: ubuntu-latest
