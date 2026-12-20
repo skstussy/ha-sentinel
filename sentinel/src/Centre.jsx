@@ -329,16 +329,104 @@ export function useRetained(ip, state, ban, api, initial) {
   );
   return { rows, series, loading: !loaded, failed: loaded?.failed };
 }
-export function Verdicts({ series }) {
+export function EvidenceAge({ at, state }) {
+  if (!at || !state) return null;
+  const h = Math.max(0, Math.floor((state.now - at) / 3600000));
+  const stale = h >= (state.config.staleHours ?? 72);
+  return (
+    <small className="evidenceAge" data-stale={stale}>
+      {stale ? "Stale · " : ""}
+      {h < 1 ? "Under 1h old" : h + "h old"}
+    </small>
+  );
+}
+function Trend({ series, field, title }) {
+  const rows = series
+    .filter((s) => s.name === "AbuseIPDB" && Number.isFinite(s[field]))
+    .slice(0, 30)
+    .reverse();
+  if (rows.length < 2) return null;
+  const high =
+    field === "score" ? 100 : Math.max(1, ...rows.map((s) => s[field]));
+  const value = rows.at(-1)[field],
+    diff = value - rows.at(-2)[field];
+  const points = rows.map((s, i) => [
+    5 + (190 * i) / (rows.length - 1),
+    51 - (45 * s[field]) / high,
+  ]);
+  const delta =
+    diff === 0
+      ? "Unchanged"
+      : (diff > 0 ? "+" : "") + diff + (field === "score" ? " pts" : "");
+  return (
+    <div className="verdictTrend" key={rows.at(-1).at}>
+      <small>{title}</small>
+      <div>
+        <strong>
+          {value}
+          {field === "score" ? "%" : ""}
+        </strong>{" "}
+        <span>{delta}</span>
+      </div>
+      <svg
+        role="img"
+        aria-label={
+          title +
+          " over " +
+          rows.length +
+          " checks, oldest first. " +
+          rows.map((s) => s[field]).join(", ")
+        }
+        viewBox="0 0 200 57"
+      >
+        <path
+          d="M5 6H195M5 28.5H195M5 51H195"
+          stroke="currentColor"
+          opacity=".16"
+          fill="none"
+        />
+        <polyline
+          points={points.map((p) => p.join(",")).join(" ")}
+          pathLength="1"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinejoin="round"
+          fill="none"
+        />
+        {points.map(([x, y], i) => (
+          <circle
+            key={i}
+            cx={x}
+            cy={y}
+            r={i === points.length - 1 ? 3.5 : 2}
+            fill="currentColor"
+          >
+            <title>{stamp(rows[i].at) + " · " + rows[i][field]}</title>
+          </circle>
+        ))}
+      </svg>
+      <small>{rows.length} checks · latest change</small>
+    </div>
+  );
+}
+export function Verdicts({ series, state }) {
   const [cap, more] = useState(5);
   return (
     <>
       {!series.length && (
         <p>No retained provider verdicts. Opening this view uses no quota.</p>
       )}
+      {!!series.length && <EvidenceAge state={state} at={series[0].at} />}
+      <div className="verdictTrends">
+        <Trend series={series} field="score" title="Abuse confidence" />
+        <Trend series={series} field="reports" title="Abuse reports" />
+      </div>
       {series.slice(0, cap).map((s) => (
         <div className="evidenceLine" key={s.at + s.name}>
-          <b>{s.name}</b>
+          <b>
+            {s.name}
+            {s.origin && <small>{s.origin} · Saved</small>}
+          </b>
           <span>
             {s.label}
             {s.reports != null &&
@@ -477,7 +565,7 @@ function Dossier({ ip, state, action, api, go, select }) {
                 login attempts.
               </small>
             )}
-            <Verdicts series={series} />
+            <Verdicts series={series} state={state} />
           </>
         )}
       </details>
@@ -614,7 +702,9 @@ export function Centre({ state, initial, action, api, go, masked }) {
     const bans = banRecords(state.bans);
     const choices = [
       ...new Set(
-        [...(state.files || []), ...bans, ...state.all].map((e) => e.ip),
+        [...(state.files || []), ...bans, ...state.all]
+          .map((e) => e.ip)
+          .concat(state.manualSources || []),
       ),
     ];
     const conflicts = new Map(),
@@ -629,7 +719,7 @@ export function Centre({ state, initial, action, api, go, masked }) {
       if (countryConflict(e)) conflicts.set(e.ip, e);
     }
     return { choices, conflicts, sources };
-  }, [state.files, state.bans, state.all]);
+  }, [state.files, state.bans, state.all, state.manualSources]);
   if (masked)
     return (
       <section className="card opsCard">
@@ -691,7 +781,10 @@ export function Centre({ state, initial, action, api, go, masked }) {
       {ip ? (
         <Dossier key={ip} {...{ ip, state, action, api, go, select }} />
       ) : (
-        <p>Case files become available with a retained event or ban review.</p>
+        <p>
+          Case files become available with a retained event, ban review or saved
+          manual verdict.
+        </p>
       )}
     </div>
   );

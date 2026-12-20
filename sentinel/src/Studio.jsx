@@ -447,6 +447,8 @@ export function Health({ state }) {
       ? new Date(h.lastBackup).toLocaleString()
       : h.backups,
     "Database updates": h["Database updates"] || "Off",
+    "Network privacy":
+      h["Network privacy"] || "Optional database not installed",
   };
   for (const k of ["City", "ASN"]) {
     const s = h["GeoLite2 " + k] || "No local data",

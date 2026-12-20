@@ -103,7 +103,7 @@ export async function connect(store, health, env, opts) {
   function reputation(address, provider, obs) {
     if (stopped || !obs || store.policy(address)?.status === "trusted") return;
     const previous = store
-      .reputation(address)
+      .reputation(address, false)
       .find((x) => x.provider === provider && x.at < obs.at);
     if (worse(previous, obs)) {
       const latest = store.db

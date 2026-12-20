@@ -16,6 +16,7 @@ preview*.png
 *.tar.gz
 GeoIP.conf
 sentinel-investigation*.json
+sentinel-redacted-*.json
 sentinel-incident*.json
 sentinel-audit*.json
 sentinel-report*.json

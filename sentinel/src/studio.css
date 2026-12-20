@@ -467,6 +467,120 @@ html[data-calm="true"]
 .toolsLead {
   border-top: 3px solid var(--accent);
 }
+.privacyMatrix,
+.bulkPicks,
+.verdictTrends,
+.evidencePair {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 142px), 1fr));
+  min-width: 0;
+}
+.verdictTrends:empty {
+  display: none;
+}
+.evidencePair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 12px;
+}
+.privacyMatrix > div,
+.verdictTrend,
+.evidencePair > div,
+.batchProgress {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--accent) 4%, transparent);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.privacyMatrix [data-signal="Reported"] {
+  border-inline-start: 3px solid var(--accent);
+}
+.privacyMatrix [data-signal="Disputed"],
+.evidenceAge[data-stale="true"] {
+  border-inline-start: 3px solid #e99a28;
+  padding-inline-start: 8px;
+  font-weight: 650;
+}
+.evidenceAge {
+  display: block;
+  color: var(--subtle);
+  font-size: 12px;
+}
+.verdictTrend svg {
+  display: block;
+  color: var(--accent);
+  width: 100%;
+  max-height: 94px;
+}
+.verdictTrend strong {
+  font-size: 20px;
+  margin-right: 8px;
+}
+.verdictTrend span {
+  font-size: 12px;
+  color: var(--subtle);
+}
+.batchTrack {
+  height: 6px;
+  background: var(--line);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.batchTrack > div {
+  height: 100%;
+  background: var(--accent);
+}
+.bulkPicks {
+  max-height: 208px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+}
+.bulkTools {
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.bulkTools .tools2,
+.toolsPage .tools2 {
+  flex-wrap: wrap;
+}
+.toolsPage .btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 -2px var(--accent);
+}
+.bulkTools input,
+.toolsPage details input {
+  max-width: 100%;
+  min-width: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .batchTrack > div {
+    transition: width 0.4s ease;
+  }
+  .verdictTrend polyline {
+    stroke-dasharray: 1;
+    animation: plotObservation 0.55s ease-out;
+  }
+  .verdictTrend strong {
+    display: inline-block;
+    animation: surfaceIn 0.35s ease-out;
+  }
+  @keyframes plotObservation {
+    from {
+      stroke-dashoffset: 1;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+}
 .toolsLead form {
   align-items: end;
 }

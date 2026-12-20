@@ -55,6 +55,7 @@ export function intelligence(
     pending = new Map();
   // The persistent cache stores selected, normalized fields, never headers or raw responses.
   const db = store?.db;
+  const plus = () => store?.config.ipinfoPlus ?? env.IPINFO_PLUS === "true";
   const saved = db?.prepare(
     "SELECT observed, expires, data FROM provider_cache WHERE service=? AND address=?",
   );
@@ -72,6 +73,8 @@ export function intelligence(
     const item = row
       ? { at: row.observed, until: row.expires, data: JSON.parse(row.data) }
       : cache.get(p + ":" + address);
+    if (p === "IPinfo" && item && (item.data.ipinfoPlus === true) !== plus())
+      return;
     if (item && item.at <= now && Math.min(item.until, item.at + ttl(p)) > now)
       return item;
   }
@@ -130,6 +133,32 @@ export function intelligence(
         reserve();
         return { host: (await dns.reverse(address))[0] };
       case "IPinfo": {
+        if (plus()) {
+          const d = await fetchData("https://api.ipinfo.io/lookup/" + encoded, {
+            Authorization: "Bearer " + key,
+          });
+          const a = d.anonymous || {},
+            g = d.geo || {};
+          const flag = (v) => (typeof v === "boolean" ? v : undefined);
+          return {
+            ipinfoPlus: true,
+            cc: g.country_code,
+            city: g.city,
+            region: g.region,
+            lat: g.latitude,
+            lon: g.longitude,
+            zone: g.timezone,
+            org: d.as?.name,
+            asn: String(d.as?.asn || "").match(/^AS(\d+)$/)?.[1],
+            vpn: flag(a.is_vpn),
+            proxy: flag(a.is_proxy),
+            tor: flag(a.is_tor),
+            relay: flag(a.is_relay),
+            privacyService: a.name,
+            cloud: flag(d.is_hosting),
+            mobile: flag(d.is_mobile),
+          };
+        }
         const d = await fetchData("https://ipinfo.io/" + address + "/json", {
           Authorization: "Bearer " + key,
         });
@@ -146,6 +175,9 @@ export function intelligence(
           host: d.hostname,
           proxy: d.privacy?.proxy,
           vpn: d.privacy?.vpn,
+          tor: d.privacy?.tor,
+          relay: d.privacy?.relay,
+          privacyService: d.privacy?.service,
           cloud: d.privacy?.hosting,
           hosting: d.privacy?.hosting ? d.org : undefined,
         };
@@ -236,7 +268,7 @@ export function intelligence(
     }
   }
   async function get(p, address, force, localOnly) {
-    const k = p + ":" + address,
+    const k = p + ":" + address + (p === "IPinfo" && plus() ? ":plus" : ""),
       now = Date.now(),
       entry = p === "GeoLite2" ? undefined : cached(p, address, now);
     if (p === "GeoLite2") {
@@ -315,6 +347,19 @@ export function intelligence(
           output.providers.push(p);
           output.observations[p] = { at };
           for (let [k, v] of Object.entries(data)) {
+            if (k === "ipinfoPlus") continue;
+            if (
+              [
+                "vpn",
+                "proxy",
+                "tor",
+                "cloud",
+                "relay",
+                "residentialProxy",
+              ].includes(k) &&
+              typeof v !== "boolean"
+            )
+              continue;
             if (k === "cc" && !/^[A-Z]{2}$/.test(v)) continue;
             if (typeof v === "string") v = shorten(v);
             if (

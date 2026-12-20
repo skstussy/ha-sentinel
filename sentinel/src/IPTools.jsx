@@ -9,11 +9,314 @@ import {
   ListChecks,
   RefreshCw,
 } from "lucide-react";
-import { Registry, Verdicts } from "./Centre";
+import { Registry, Verdicts, EvidenceAge } from "./Centre";
+import { networkEvidence, signalLabels } from "../shared.mjs";
 import { SourceEvidence } from "./ui";
 import { canonical } from "./insights.mjs";
 
 const date = (t) => (t ? new Date(t).toLocaleString() : "Unknown");
+function privacyStatus(rows, key) {
+  const values = new Set(
+    rows.map((r) => r[key]).filter((v) => typeof v === "boolean"),
+  );
+  return values.size === 2
+    ? "Disputed"
+    : values.has(true)
+      ? "Reported"
+      : values.has(false)
+        ? "No signal"
+        : "Unknown";
+}
+function Privacy({ r, state }) {
+  const rows = networkEvidence(r);
+  const providers = Object.entries(r.observations).filter(
+    ([, o]) =>
+      o.privacySource ||
+      [o.vpn, o.proxy, o.tor, o.relay].some((v) => typeof v === "boolean"),
+  );
+  return (
+    <section className="card opsCard stack2">
+      <h2>
+        <ShieldCheck /> Network privacy
+      </h2>
+      <div className="privacyMatrix">
+        {["vpn", "proxy", "residentialProxy", "relay", "tor", "hosting"].map(
+          (k) => {
+            const status = privacyStatus(rows, k);
+            return (
+              <div key={k} data-signal={status}>
+                <small>{signalLabels[k]}</small>
+                <strong>{status}</strong>
+              </div>
+            );
+          },
+        )}
+      </div>
+      <SourceEvidence detail record={r} />
+      {providers.map(([name, d]) => (
+        <div key={name} className="toolService">
+          <b>
+            {[d.privacySource || name, d.privacyService]
+              .filter(Boolean)
+              .join(" · ")}
+          </b>
+          <small>
+            {d.privacySource ? "Database built " : "Observed "}
+            {date(d.privacyBuilt || d.at)}
+            {d.vpnConfidence != null &&
+              " · VPN confidence " + d.vpnConfidence + "%"}
+            {d.privacySeen && " · Last seen " + d.privacySeen}
+          </small>
+          <EvidenceAge at={d.privacyBuilt || d.at} state={state} />
+        </div>
+      ))}
+      <small>
+        {r.analysis.evidence.label} · {r.analysis.evidence.sources} sources.{" "}
+        {r.analysis.evidence.disagreement.length > 0 &&
+          "Disagreement on " +
+            r.analysis.evidence.disagreement.join(", ") +
+            ". "}
+        Unknown means no explicit verdict. Hosting or a country conflict alone
+        cannot establish VPN use.
+      </small>
+    </section>
+  );
+}
+function Compare({ r, api, download }) {
+  const [other, choose] = useState(""),
+    [pair, show] = useState(null),
+    [error, fail] = useState("");
+  const ticket = useRef(0);
+  async function compare(e) {
+    e.preventDefault();
+    const view = ++ticket.current;
+    fail("");
+    show(null);
+    try {
+      const data = await Promise.all(
+        [r.ip, other.trim()].map((ip) => api("tools", { ip })),
+      );
+      if (view === ticket.current) show(data.map((d) => d.result));
+    } catch {
+      if (view === ticket.current)
+        fail("Unable to compare the selected sources.");
+    }
+  }
+  return (
+    <details className="card opsCard">
+      <summary>Compare two addresses</summary>
+      <form className="stack2" onSubmit={compare}>
+        <label>
+          Second IP address
+          <input
+            list="retained-addresses"
+            value={other}
+            placeholder="Choose a source or enter an IP"
+            onChange={(e) => {
+              ticket.current++;
+              choose(e.target.value);
+              show(null);
+              fail("");
+            }}
+          />
+        </label>
+        <button
+          className="btn"
+          disabled={!canonical(other) || canonical(other) === r.ip}
+        >
+          Compare locally
+        </button>
+      </form>
+      {error && <p role="alert">{error}</p>}
+      {pair && (
+        <div className="stack2">
+          <div className="evidencePair">
+            {pair.map((x) => {
+              const abuse = x.history.find((s) => s.name === "AbuseIPDB"),
+                rows = networkEvidence(x);
+              return (
+                <div key={x.ip}>
+                  <strong>{x.ip}</strong>
+                  <small>
+                    {x.asn ? "AS" + x.asn : "Unknown ASN"} · {x.subnet}
+                  </small>
+                  <span>{x.attempts} failures</span>
+                  <span>
+                    {abuse?.score != null
+                      ? abuse.score + "% abuse confidence"
+                      : "No abuse score"}
+                  </span>
+                  <span>{abuse?.reports ?? "Unknown"} reports</span>
+                  <small>{abuse && date(abuse.at)}</small>
+                  {["vpn", "proxy", "tor", "hosting"].map((k) => (
+                    <span key={k}>
+                      {signalLabels[k]} · {privacyStatus(rows, k)}
+                    </span>
+                  ))}
+                  <small>{x.analysis.evidence.label}</small>
+                </div>
+              );
+            })}
+          </div>
+          <button
+            className="btn"
+            onClick={() =>
+              download("redacted-comparison", {
+                sources: pair.map((x) => x.redacted),
+              })
+            }
+          >
+            Redacted comparison report
+          </button>
+        </div>
+      )}
+    </details>
+  );
+}
+function Bulk({ state, api, onQueue, busy }) {
+  const [ips, pick] = useState([]),
+    [providers, enable] = useState([]),
+    [filter, search] = useState(""),
+    [error, fail] = useState(""),
+    [pending, wait] = useState(false);
+  const reviewed = (state.bans?.items || [])
+    .filter((b) => b.eligible && b.review)
+    .map((b) => b.ip);
+  const pool = [
+    ...new Set([
+      ...reviewed,
+      ...(state.manualSources || []),
+      ...state.all.filter((e) => e.addressKind === "public").map((e) => e.ip),
+    ]),
+  ];
+  const selected = ips.filter((a) => pool.includes(a));
+  const enabled = state.config.providers.filter(
+    (p) => p !== "GeoLite2" && !state.usage?.[p]?.disabled,
+  );
+  const chosen = providers.filter((p) => enabled.includes(p));
+  const visible = pool.filter((a) => a.includes(filter.trim())).slice(0, 100);
+  async function submit() {
+    if (
+      !window.confirm(
+        "Check " +
+          selected.length +
+          " public sources with " +
+          chosen.join(", ") +
+          "? Selected providers may receive these addresses. Tor uses a shared list. Checks resume after quota resets while the app runs. Verdicts stay until cleared.",
+      )
+    )
+      return;
+    wait(true);
+    fail("");
+    try {
+      const batch = await api("tools", {
+        ips: selected,
+        providers: chosen,
+        confirmed: true,
+      });
+      pick([]);
+      enable([]);
+      await onQueue(batch, selected);
+    } catch (e) {
+      fail(e.message);
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <details className="bulkTools">
+      <summary>Bulk investigation · {pool.length} public sources</summary>
+      <div className="stack2">
+        <small>
+          Choose up to 24 retained sources. Cached results count once. The queue
+          waits for provider limits and stops on app restart. No login events
+          are created.
+        </small>
+        <div className="tools2">
+          <button
+            className="btn"
+            disabled={!reviewed.length}
+            onClick={() => pick(reviewed.slice(0, 24))}
+          >
+            Select reviewed bans ({Math.min(24, reviewed.length)})
+          </button>
+          <button className="btn" onClick={() => pick([])}>
+            Clear selection
+          </button>
+          <input
+            aria-label="Filter public sources"
+            value={filter}
+            onChange={(e) => search(e.target.value)}
+            placeholder="Find a public IP"
+          />
+        </div>
+        <div className="bulkPicks">
+          {visible.map((a) => (
+            <label key={a} className="toolChoice">
+              <input
+                type="checkbox"
+                checked={selected.includes(a)}
+                disabled={selected.length >= 24 && !selected.includes(a)}
+                onChange={(e) =>
+                  pick(
+                    e.target.checked
+                      ? [...selected, a]
+                      : selected.filter((x) => x !== a),
+                  )
+                }
+              />
+              {a}
+            </label>
+          ))}
+        </div>
+        {selected.length > 0 && <small>Selected · {selected.join(", ")}</small>}
+        <div className="tools2">
+          {enabled.map((p) => (
+            <label key={p} className="toolChoice">
+              <input
+                type="checkbox"
+                checked={chosen.includes(p)}
+                onChange={(e) =>
+                  enable(
+                    e.target.checked
+                      ? [...chosen, p]
+                      : chosen.filter((x) => x !== p),
+                  )
+                }
+              />
+              Bulk · {p}
+            </label>
+          ))}
+        </div>
+        {chosen.map((p) => (
+          <small key={p}>
+            {p} ·{" "}
+            {state.usage?.[p]?.until > state.now
+              ? "Waiting until " + date(state.usage[p].until)
+              : state.config.quotas[p].minute + " requests/minute"}{" "}
+            ·{" "}
+            {p === "Tor"
+              ? "shared list"
+              : p === "RDAP"
+                ? "up to two requests per IP"
+                : "one request per uncached IP"}
+          </small>
+        ))}
+        {!enabled.length && (
+          <small>Enable a provider in Settings to queue checks.</small>
+        )}
+        <button
+          className="primary"
+          onClick={submit}
+          disabled={pending || busy || !chosen.length || !selected.length}
+        >
+          Queue {selected.length} sources
+        </button>
+        {error && <p role="alert">{error}</p>}
+      </div>
+    </details>
+  );
+}
 function Providers({ result, state, enqueue, busy }) {
   const [selected, pick] = useState([]);
   const enabled = state.config.providers.filter((p) => p !== "GeoLite2");
@@ -91,6 +394,9 @@ function Providers({ result, state, enqueue, busy }) {
                         : ""}
                 </small>
               )}
+              {d && name !== "GeoLite2" && (
+                <EvidenceAge at={d.at} state={state} />
+              )}
               {remote && allow && (
                 <label className="toolChoice">
                   <input
@@ -116,7 +422,9 @@ function Providers({ result, state, enqueue, busy }) {
         <>
           <small>
             Only checked providers can receive this IP. Tor downloads a shared
-            list. RDAP can use two requests. Cached results are reused.
+            list. RDAP can use two requests. Cached results are reused. Sentinel
+            keeps the IP, provider, time and reputation verdicts in
+            Investigation Centre until you clear them.
           </small>
           <button
             className="primary"
@@ -128,7 +436,7 @@ function Providers({ result, state, enqueue, busy }) {
                     result.ip +
                     " with " +
                     chosen.join(", ") +
-                    "? Selected services can receive this public IP. Tor uses a shared list.",
+                    "? Selected services can receive this public IP. Tor uses a shared list. Reputation verdicts stay on this system until you clear them.",
                 )
               )
                 enqueue(chosen);
@@ -151,6 +459,7 @@ function Providers({ result, state, enqueue, busy }) {
   );
 }
 function Queue({ jobs, cancel, select }) {
+  const batches = [...new Set(jobs.map((j) => j.batch).filter(Boolean))];
   return (
     <section className="card opsCard stack2">
       <h2>
@@ -162,6 +471,25 @@ function Queue({ jobs, cancel, select }) {
           minutes.
         </small>
       )}
+      {batches.map((b) => {
+        const rows = jobs.filter((j) => j.batch === b),
+          done = rows.filter((j) => j.end).length;
+        return (
+          <div className="batchProgress" key={b}>
+            <b>
+              Batch · {done} of {rows.length} finished
+            </b>
+            <div className="batchTrack">
+              <div style={{ width: (100 * done) / rows.length + "%" }} />
+            </div>
+            {done < rows.length && (
+              <button className="btn" onClick={() => cancel(b, true)}>
+                Stop batch
+              </button>
+            )}
+          </div>
+        );
+      })}
       {jobs.map((job) => (
         <div className="toolService" key={job.id}>
           <div className="opsHead">
@@ -178,9 +506,13 @@ function Queue({ jobs, cancel, select }) {
             value={job.done}
           />
           {job.current && <span>Checking {job.current}</span>}
+          {job.retryAt && !job.end && (
+            <small>Next quota check · {date(job.retryAt)}</small>
+          )}
           {Object.entries(job.status).map(([p, text]) => (
             <small key={p}>
               {p} · {text}
+              {job.saved?.includes(p) && " · Saved to timeline"}
             </small>
           ))}
           {!job.end && (
@@ -199,6 +531,7 @@ export function IPTools({ initial, masked, state, api, go, action, download }) {
     [error, fail] = useState(""),
     [busy, wait] = useState(false),
     [jobs, list] = useState([]),
+    [group, groupBy] = useState("all"),
     [current, track] = useState(null);
   const serial = useRef(0);
   const active = state.config.osintMode === "active" && !state.demo;
@@ -208,6 +541,7 @@ export function IPTools({ initial, masked, state, api, go, action, download }) {
     fail("");
     wait(true);
     set(null);
+    groupBy("all");
     try {
       const data = await api("tools", { ip: address });
       if (id === serial.current) {
@@ -243,7 +577,10 @@ export function IPTools({ initial, masked, state, api, go, action, download }) {
             return;
           }
         }
-        timer = setTimeout(poll, data.some((j) => !j.end) ? 800 : 6000);
+        timer = setTimeout(
+          poll,
+          data.some((j) => !j.end && !j.retryAt) ? 800 : 6000,
+        );
       } catch {
         if (!stop) {
           fail("Queue unavailable. Retrying…");
@@ -275,9 +612,9 @@ export function IPTools({ initial, masked, state, api, go, action, download }) {
       wait(false);
     }
   }
-  async function cancel(id) {
+  async function cancel(id, batch = false) {
     try {
-      await api("tools", { cancel: id });
+      await api("tools", batch ? { cancelBatch: id } : { cancel: id });
       list(await api("tools"));
     } catch (e) {
       fail(e.message);
@@ -294,6 +631,7 @@ export function IPTools({ initial, masked, state, api, go, action, download }) {
     ...new Set([
       ...(state.bans?.items || []).filter((b) => b.review).map((b) => b.ip),
       ...state.all.map((e) => e.ip),
+      ...(state.manualSources || []),
     ]),
   ];
   return (
@@ -313,6 +651,37 @@ export function IPTools({ initial, masked, state, api, go, action, download }) {
             : "Local evidence and cached results only."}{" "}
           Manual checks create no login events, alerts or blocks.
         </p>
+        {state.recoverable && (
+          <div className="stack2">
+            <small>
+              {state.recoverable.count} newer cached{" "}
+              {state.recoverable.count === 1 ? "verdict" : "verdicts"} for
+              reviewed bans. The original lookup type is unknown. Save this
+              evidence locally before the cache expires without contacting
+              providers.
+            </small>
+            <button
+              className="btn"
+              disabled={busy || !!current}
+              onClick={async () => {
+                if (
+                  window.confirm(
+                    "Keep the cached verdicts for reviewed bans until cleared? This uses no provider requests.",
+                  )
+                ) {
+                  const view = serial.current;
+                  const ok = await action("save-reviewed-cache", {
+                    confirmed: true,
+                    token: state.recoverable.token,
+                  });
+                  if (ok && r && serial.current === view) local(r.ip);
+                }
+              }}
+            >
+              Save cached verdicts for reviewed bans
+            </button>
+          </div>
+        )}
         <form
           className="tools2"
           onSubmit={(e) => {
@@ -362,6 +731,19 @@ export function IPTools({ initial, masked, state, api, go, action, download }) {
             ))}
           </div>
         )}
+        {active && (
+          <Bulk
+            state={state}
+            api={api}
+            busy={busy}
+            onQueue={async (batch, ips) => {
+              const i = ips.indexOf(r?.ip);
+              if (i >= 0)
+                track({ id: batch.jobs[i], ip: r.ip, view: serial.current });
+              else list(await api("tools"));
+            }}
+          />
+        )}
         {busy && <progress aria-label="Investigating" />}
         {error && <p role="alert">{error}</p>}
       </section>
@@ -400,9 +782,8 @@ export function IPTools({ initial, masked, state, api, go, action, download }) {
                   provider agreement. It cannot identify a person.
                 </small>
                 <p>{r.analysis.summary}</p>
-                <SourceEvidence detail record={r} />
                 <div className="tools2">
-                  {(r.reviewed || !!r.attempts) && (
+                  {(r.reviewed || !!r.attempts || r.hasManual) && (
                     <button
                       className="btn"
                       onClick={() => go(13, { sourceIp: r.ip })}
@@ -420,6 +801,8 @@ export function IPTools({ initial, masked, state, api, go, action, download }) {
                   )}
                 </div>
               </section>
+              <Privacy r={r} state={state} />
+              <Compare r={r} api={api} download={download} />
               <section className="card opsCard stack2">
                 <h2>
                   <History /> Local history
@@ -447,32 +830,117 @@ export function IPTools({ initial, masked, state, api, go, action, download }) {
                     {m.kind} · {m.label}
                   </span>
                 ))}
+                {(r.mobile || r.deviceClues?.length > 0) && (
+                  <div className="clues">
+                    <strong>Device correlation</strong>
+                    {r.mobile && (
+                      <p>
+                        Mobile network · Addresses can rotate or be shared by
+                        many subscribers.
+                      </p>
+                    )}
+                    {r.deviceClues?.map((d, i) => (
+                      <p key={i}>
+                        {d.label} · {d.exact ? "Same IP" : "Related network"}{" "}
+                        and matching client family · {d.count} matching failures
+                        {d.near ? " · Within 15 minutes of ban" : ""}
+                      </p>
+                    ))}
+                    <small>
+                      {!r.deviceClues?.length &&
+                        "No matching client family in retained HA logs. "}
+                      Verify session times independently before changing a ban.
+                    </small>
+                  </div>
+                )}
                 <h3>Reputation timeline · {r.history.length}</h3>
-                <Verdicts series={r.history} />
+                <Verdicts series={r.history} state={state} />
+                {r.hasManual && (
+                  <details>
+                    <summary>Manage saved verdicts</summary>
+                    <p>
+                      Manual and recovered verdicts survive cache expiry and
+                      routine cleanup. Clearing them leaves events, notes, ban
+                      reviews, active cache entries and existing backups intact.
+                    </p>
+                    <button
+                      className="btn"
+                      disabled={busy || !!current}
+                      onClick={async () => {
+                        if (
+                          window.confirm(
+                            "Permanently clear all manual and recovered verdicts for " +
+                              r.ip +
+                              "?",
+                          )
+                        ) {
+                          const view = serial.current;
+                          const ok = await action("clear-manual-history", {
+                            confirmed: true,
+                            ip: r.ip,
+                          });
+                          if (ok && serial.current === view) local(r.ip);
+                        }
+                      }}
+                    >
+                      Clear saved verdicts for this IP
+                    </button>
+                  </details>
+                )}
               </section>
               <section className="card opsCard stack2">
                 <h2>
-                  <Network /> Related sources · {r.relatedCount}
+                  <Network /> Related infrastructure · {r.relatedCount}
                 </h2>
                 <small>
-                  Shared ASN or address range among current ban reviews and{" "}
-                  {r.truncated ? "the latest 25,000" : "retained"} failures.
-                  Shared infrastructure does not establish shared ownership.
+                  Shared ASN, subnet or network provider among current ban
+                  reviews and {r.truncated ? "the latest 25,000" : "retained"}{" "}
+                  failures. Shared infrastructure does not establish shared
+                  ownership.
                 </small>
-                {r.related.map((row) => (
-                  <button
-                    key={row.ip}
-                    className="row2"
-                    onClick={() => local(row.ip)}
-                  >
-                    {row.ip}{" "}
-                    <small>
-                      {[row.sameASN && "ASN", row.sameRange && "Subnet"]
-                        .filter(Boolean)
-                        .join(" + ")}
-                    </small>
-                  </button>
-                ))}
+                {r.related.length > 0 && (
+                  <div className="tools2">
+                    {Object.entries({
+                      all: "All",
+                      sameASN: "ASN",
+                      sameRange: "Subnet",
+                      sameProvider: "Provider",
+                    }).map(([key, label]) => (
+                      <button
+                        key={key}
+                        className="btn"
+                        aria-pressed={group === key}
+                        onClick={() => groupBy(key)}
+                      >
+                        {label} ·{" "}
+                        {
+                          r.related.filter((row) => key === "all" || row[key])
+                            .length
+                        }
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {r.related
+                  .filter((row) => group === "all" || row[group])
+                  .map((row) => (
+                    <button
+                      key={row.ip}
+                      className="row2"
+                      onClick={() => local(row.ip)}
+                    >
+                      {row.ip}{" "}
+                      <small>
+                        {[
+                          row.sameASN && "ASN",
+                          row.sameRange && "Subnet",
+                          row.sameProvider && "Provider",
+                        ]
+                          .filter(Boolean)
+                          .join(" + ")}
+                      </small>
+                    </button>
+                  ))}
                 {r.relatedCount > 50 && (
                   <small>Showing the latest 50 matches.</small>
                 )}

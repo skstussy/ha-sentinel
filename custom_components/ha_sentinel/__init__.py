@@ -15,7 +15,7 @@ from homeassistant.helpers.update_coordinator import (
 )
 
 DOMAIN = "ha_sentinel"
-VERSION = "2.0.2"
+VERSION = "2.0.3"
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = ["sensor", "binary_sensor"]
 

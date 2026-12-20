@@ -88,9 +88,24 @@ Check build dates and failures under **Settings → Offline location and network
 
 1. Open **IP Tools** from the sidebar or a source inspection. Enter one IPv4 or IPv6 address. **Run local tools** reads the installed GeoLite2 files if enabled, saved observations and the request cache. **Re-evaluate locally** repeats this without sending the IP to a provider.
 2. Review the latest available observation from each provider. Check its origin, observation time and cache expiry. Providers may have collected their evidence at different times. Confidence describes provider agreement. A hosting label cannot establish VPN use.
-3. Check device labels, retained failures, forwarded HA logs, client families and the 15 minutes either side of a recorded ban. Sentinel sees only forwarded failures. Related IPs share an ASN, IPv4 /24 or IPv6 /48 with this address. Up to 50 matches are shown from current ban reviews and the latest 25,000 failures. This does not establish common ownership.
+3. Check device labels, retained failures, forwarded HA logs, client families and the 15 minutes either side of a recorded ban. **Related infrastructure** groups up to 50 addresses by shared ASN, IPv4 /24, IPv6 /48 or provider name across current reviews and the latest 25,000 failures. A cross-address device clue requires the same client family in a forwarded HA failure and a shared ASN or subnet with a registered device. Mobile addresses rotate and may be shared. Verify the session independently before changing a ban.
 4. **Redacted report** downloads JSON containing counts, provider agreement, network flags and up to 50 recent verdicts. The report excludes IPs, times, countries, coordinates, ASNs, hostnames and labels. Check before sharing. Screenshot privacy hides IP Tools.
 5. For a retained public source, expand **Watch this IP and schedule rechecks** to confirm a daily or weekly watch. A standalone manual lookup creates no login event, case or block.
+
+### Network privacy
+
+**Offline.** Supply a licensed [GeoIP Anonymous IP](https://dev.maxmind.com/geoip/docs/databases/anonymous-ip/binary/) or [GeoIP Anonymous Plus](https://dev.maxmind.com/geoip/docs/databases/anonymous-plus/binary/) binary database. Place the extracted `GeoIP2-Anonymous-IP.mmdb` or `GeoIP-Anonymous-Plus.mmdb` in the app's read-only `/share` folder. For standalone use, mount the file read-only and set `GEOIP_ANONYMOUS_IP` or `GEOIP_ANONYMOUS_PLUS` to its container path. Enable GeoLite2 in Sentinel and save. Use **Check databases** to reload after replacing files. Check **System Health → Network privacy** for the loaded edition and date. The newest valid edition wins, with Plus preferred for equal dates. Keep these optional files current yourself. The automatic GeoLite2 updater only downloads City and ASN.
+
+**Online.** With an eligible [IPinfo Plus](https://ipinfo.io/developers/plus-api) token in the app's existing `ipinfo` option, choose Active OSINT, enable IPinfo and **Use IPinfo Plus lookup API**, then save and use **Test Provider**. This sends public addresses to IPinfo. The legacy endpoint remains the default. Both modes share IPinfo's configured budgets. Changing modes requires a matching cached response or another check. A successful test alone does not guarantee your subscription includes every privacy field.
+
+**Read the findings.** IP Tools separates VPN, proxy, residential proxy, relay, hosting and Tor signals. It shows provider details, age and, when supplied, VPN confidence, service name and last-seen date. Disputed means providers returned opposing answers. Missing flags stay unknown. A reported VPN describes the network at observation time and cannot identify the person or establish that a particular login used it.
+
+### Bulk checks and comparison
+
+1. In **IP Tools → Bulk investigation**, select up to 24 retained public sources. **Select reviewed bans** selects the first 24 eligible reviews. Filter and adjust the list before submitting. Choose enabled providers and confirm the selection. The batch shares the 24 active queue slots with individual jobs.
+2. A cached response costs no request. A provider at its rolling limit or in a cooldown waits until its next eligible time. Other providers and cached jobs can continue. **Stop batch** cancels remaining work. An in-flight request may still count against quota. Restarting the app clears pending jobs. Already saved verdicts and unexpired results survive.
+3. Open **Compare two addresses** for a local side-by-side review. **Redacted comparison report** exports two summaries in selection order. Check all reports before sharing.
+4. Reputation charts show up to 30 AbuseIPDB observations in order, spaced by check. The change compares the latest two available values. Under **Settings → Intelligence providers**, choose a stale evidence threshold from 1 to 8,760 hours. The default is 72 hours. Age warnings neither renew the cache nor trigger a lookup.
 
 ### Passive and Active OSINT
 
@@ -106,6 +121,16 @@ SQLite stores up to 8,000 provider and address pairs including selected fields a
 
 Manual IP Tools checks update provider usage and the cache without changing incidents, policies or alerts. All lookup paths share rolling budgets and upstream cooldowns. Reserve headroom for other applications using the same account.
 
+### Saved manual verdicts
+
+Confirmed manual checks with a reputation verdict appear in **IP Tools** and **Investigation Centre → Reputation timeline**. Look for **IP Tools · Saved**. A saved verdict also makes a source available for case notes without creating a login event. Local reads, diagnostics, lookup errors, cancelled work without a completed result and location-only lookups add no permanent entry. **Stop remaining checks** keeps any results already saved.
+
+The local SQLite database keeps the address, provider, original observation time, origin and supported numeric or true/false verdicts until explicitly cleared. These include abuse confidence, report counts, malicious detections, scanner, Tor, VPN and proxy signals when supplied. No raw provider responses, credentials, hostnames or locations are copied into this history. This history is independent of the request cache and event retention. Repeated observations from the same provider at the same time count once. Manual history does not set the baseline for automated reputation alerts.
+
+**Recover older checks.** Version 2.0.2 did not record which lookup produced a cache entry. If newer unexpired verdicts exist for reviewed bans, **Save cached verdicts for reviewed bans** offers to keep them together. Check the count before confirming. The app labels these entries **Recovered cache**. This skips the test address, previously stored verdicts and entries older than the review. No external request is made. Expired or overwritten cache entries cannot be recovered this way.
+
+**Remove saved verdicts.** In **IP Tools**, open the IP and choose **Manage saved verdicts → Clear saved verdicts for this IP**. Confirm to remove its manual and recovered records permanently. Active cache entries, independent event or ban evidence, notes and existing backups are unaffected. A cached observation may still be visible in IP Tools until expiry. Backups include saved verdicts, so protect them as you would the live database.
+
 ## Investigations and simulations
 
 **Investigate IP** uses the selected retained event. Only public addresses are eligible. Local GeoLite2 has priority for location and ASN. Other enabled providers can fill gaps. The action reuses cached results and never attempts to connect to the source. **Refresh latest source intelligence** requests a fresh check for the newest event from that address. Providers can charge for requests.
@@ -114,7 +139,7 @@ Manual IP Tools checks update provider usage and the cache without changing inci
 
 The investigation report is generated locally from the source's retained events. It includes the time range, peak risk, triggered rules, evidence and suggested checks. Confidence compares country, city, ASN and network flags from the selected event. A single source or unrelated fields cannot establish agreement. Any conflicting comparable field takes precedence over agreement. This describes consistency, not accuracy. Downloaded reports contain source IPs. Keep them private.
 
-Use **IP Intelligence → Isolated test mode** to preview single, repeated or conflicting results. Simulated map positions and provider data are synthetic. Clear the simulation or leave the page to discard it. No credentials are sent, and the preview cannot trigger alerts, change blocks or affect Home Assistant statistics. For repository tests, set `TEST_MMDB_DIR` to the folder holding the two public MaxMind test fixtures pinned in the validation workflow. The tests use controlled responses for external APIs.
+Use **IP Intelligence → Isolated test mode** to preview single, repeated or conflicting results. Simulated map positions and provider data are synthetic. Clear the simulation or leave the page to discard it. No credentials are sent, and the preview cannot trigger alerts, change blocks or affect Home Assistant statistics. For repository tests, set `TEST_MMDB_DIR` to the folder holding the four public MaxMind test fixtures pinned in the validation workflow. The tests use controlled responses for external APIs.
 
 ## Intelligence and privacy
 
@@ -124,7 +149,7 @@ External lookups are off by default. In Settings enable only providers whose dis
 | --- | --- |
 | GeoLite2 | Mount licensed GeoLite2-City.mmdb and/or GeoLite2-ASN.mmdb in /share or set GEOLITE_CITY and GEOLITE_ASN. Lookups stay local. See [automatic updates](#automatic-database-updates). |
 | AbuseIPDB | ABUSEIPDB_KEY (abuseipdb). Confidence, report count, ISP, usage type and Tor signal. |
-| IPinfo | IPINFO_TOKEN (ipinfo). Uses the authenticated legacy JSON endpoint. Location, ASN and privacy fields depend on plan access. |
+| IPinfo | IPINFO_TOKEN (ipinfo). Uses the authenticated legacy JSON endpoint or the optional Plus lookup API. Location, ASN and privacy fields depend on plan access. |
 | VirusTotal | VIRUSTOTAL_KEY (virustotal). Malicious engine count, tags and ASN when present. |
 | GreyNoise | GREYNOISE_KEY (greynoise). Community classification and network name. |
 | Tor | Downloads a bulk exit list from the Tor Project without transmitting individual source addresses. |
@@ -175,7 +200,7 @@ Open **IP Intelligence**, choose a source, or select **Compare device activity**
 
 **Reputation history.** Open **Investigation Centre**, choose a source and expand **Reputation timeline**. The timeline and **IP Intelligence** use saved checks from the history table, retained attempts and the current ban review. The case timeline also includes any original evidence preserved in that case. Older imports work without a new investigation. A timestamp represents a provider observation or, for older records missing an observation time, the recorded check time. A ban date never substitutes for a check time. A location lookup alone adds no reputation verdict.
 
-**Stored checks.** New checks preserve numeric and boolean verdicts from AbuseIPDB, VirusTotal, GreyNoise and Tor in the local database. The history request returns up to 500 recent stored checks per IP and the view also includes observations still attached to retained events and the current review. Cache hits with the same provider timestamp count once. History follows configured retention. Previously overwritten checks cannot be recovered. Provider tests and opening this view do not create new history.
+**Stored checks.** The history request returns up to 500 recent stored checks per IP. Views also include observations attached to retained events and the current review. Automatic history follows configured retention. [Saved manual verdicts](#saved-manual-verdicts) remain until cleared. Provider tests and opening this view do not create new history.
 
 **Network evidence.** Open a source in Command Center, Investigation Centre, IP Intelligence, Blocklist or historical replay to see the network type and any VPN, proxy, hosting or Tor exit findings stored for that record. Each provider has its own row. **Reported** means the provider flagged the address. **No signal** means it returned an explicit negative. **Unknown in saved evidence** means there was no usable verdict. The findings describe a public address at lookup time. A data center classification or country disagreement cannot establish that someone used a VPN. Viewing these labels makes no provider requests.
 

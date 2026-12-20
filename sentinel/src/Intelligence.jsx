@@ -12,7 +12,7 @@ import { World } from "./Map";
 import { Flag, Badge } from "./ui";
 
 const testHints = {
-  GeoLite2: "Local City and ASN files",
+  GeoLite2: "Local City, ASN and optional MaxMind privacy files",
   MaxMind: "Checks access without downloading files",
   Tor: "Exit list · 1-hour cache",
   RDAP: "Registry lookup · up to 2 requests · shared cache",
@@ -63,12 +63,14 @@ export function ProviderRow({
       setBusy(false);
     }
   }
-  const ok = [
-    "Checked",
-    "Cached",
-    "Access verified",
-    "City matched · ASN matched",
-  ].includes(result?.status);
+  const ok =
+    [
+      "Checked",
+      "Cached",
+      "Access verified",
+      "City matched · ASN matched",
+    ].includes(result?.status) ||
+    (name === "GeoLite2" && result?.status?.endsWith(" read"));
   return (
     <div className="providerRow">
       <div>

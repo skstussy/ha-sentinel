@@ -1,7 +1,8 @@
 import { centre } from "./centre.mjs";
 import { casebook, snapshot, checks } from "./operations.mjs";
 import { DatabaseSync } from "node:sqlite";
-import { defaults, day, classify } from "./shared.mjs";
+import { defaults, day, classify, providerTestIP } from "./shared.mjs";
+import { createHash } from "node:crypto";
 import { seed, sample } from "./demo.mjs";
 import {
   addressKind,
@@ -11,6 +12,30 @@ import {
   cleanNote,
   configSchema,
 } from "./security.mjs";
+// Keep only typed verdicts. Provider responses, identity and location details
+// stay outside the permanent investigation history.
+function verdict(provider, row) {
+  if (!Number.isSafeInteger(row?.at) || row.at <= 0) return;
+  const keys = {
+    AbuseIPDB: ["abuse", "reports", "tor"],
+    VirusTotal: ["malicious"],
+    GreyNoise: ["noise"],
+    Tor: ["tor"],
+    IPinfo: ["vpn", "proxy", "tor", "relay"],
+  };
+  if (!Object.hasOwn(keys, provider)) return;
+  const fields = {};
+  for (const k of keys[provider]) {
+    const v = row[k];
+    if (
+      ["abuse", "reports", "malicious"].includes(k)
+        ? Number.isSafeInteger(v) && v >= 0 && (k !== "abuse" || v <= 100)
+        : typeof v === "boolean"
+    )
+      fields[k] = v;
+  }
+  if (Object.keys(fields).length) return fields;
+}
 function unpack({ id, data, ip, status, notes, incident }) {
   return {
     ...JSON.parse(data),
@@ -35,6 +60,7 @@ export function database(
  CREATE TABLE IF NOT EXISTS provider_cache(service TEXT NOT NULL, address TEXT NOT NULL, observed INTEGER NOT NULL, expires INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(service,address));
  CREATE INDEX IF NOT EXISTS cache_expiry ON provider_cache(expires);
  CREATE TABLE IF NOT EXISTS reputation(ip TEXT,provider TEXT,at INTEGER,data TEXT NOT NULL,PRIMARY KEY(ip,at,provider));
+ CREATE TABLE IF NOT EXISTS manual_verdicts(ip TEXT NOT NULL,provider TEXT NOT NULL,at INTEGER NOT NULL,data TEXT NOT NULL,origin TEXT NOT NULL,PRIMARY KEY(ip,at,provider));
  CREATE TABLE IF NOT EXISTS ban_reviews(ip TEXT PRIMARY KEY,banned INTEGER,checked INTEGER NOT NULL,data TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS config(id INTEGER PRIMARY KEY,data TEXT);
  CREATE TABLE IF NOT EXISTS archived_tests(id INTEGER PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE);
@@ -66,6 +92,48 @@ export function database(
   const hub = centre(db, audit, () => config);
   // Save only the numeric/boolean verdicts. Cache hits retain the original timestamp.
   const saveSignal = q("INSERT OR IGNORE INTO reputation VALUES (?,?,?,?)");
+  // Manual checks must never trigger a watch alert or change its baseline.
+  const pin = q("INSERT OR IGNORE INTO manual_verdicts VALUES (?,?,?,?,?)");
+  function saveManual(address, provider, row) {
+    if (demo || !external(address)) return false;
+    const fields = verdict(provider, row);
+    if (!fields) return false;
+    pin.run(address, provider, row.at, JSON.stringify(fields), "IP Tools");
+    return true;
+  }
+  // Older caches have no record of why a lookup ran. Offer explicit recovery
+  // only for newer observations on reviewed bans, never the provider test IP.
+  const recoverable = q(`SELECT c.address,c.service,c.observed,c.data
+    FROM provider_cache c JOIN ban_reviews b ON b.ip=c.address
+    WHERE c.address<>? AND c.expires>? AND c.observed>? AND c.observed>b.checked
+    AND NOT EXISTS (SELECT 1 FROM manual_verdicts WHERE ip=c.address AND at=c.observed AND provider=c.service)
+    AND NOT EXISTS (SELECT 1 FROM reputation WHERE ip=c.address AND at=c.observed AND provider=c.service)
+    ORDER BY c.address,c.service`);
+  function recovery() {
+    if (demo) return;
+    const now = Date.now(),
+      rows = [];
+    for (const { address, service, observed, data } of recoverable.iterate(
+      providerTestIP,
+      now,
+      now - config.cacheHours * 3600000,
+    )) {
+      if (!external(address) || observed > now) continue;
+      const fields = verdict(service, { ...JSON.parse(data), at: observed });
+      if (fields)
+        rows.push([address, service, observed, JSON.stringify(fields)]);
+    }
+    if (rows.length)
+      return {
+        rows,
+        summary: {
+          count: rows.length,
+          token: createHash("sha256")
+            .update(JSON.stringify(rows))
+            .digest("hex"),
+        },
+      };
+  }
   let onVerdict;
   function remember(address, observations) {
     if (!observations || demo || addressKind(address) !== "public") return;
@@ -146,6 +214,12 @@ export function database(
       totals: snapshot({ db, sensors, config }, health, native).values,
       cases: cases.list(),
       files: hub.summary(),
+      manualSources: q(
+        "SELECT ip FROM manual_verdicts GROUP BY ip ORDER BY max(at) DESC",
+      )
+        .all()
+        .map((r) => r.ip),
+      recoverable: recovery()?.summary,
       registry: hub.registry(),
       archivedTests: q(
         "SELECT e.id,e.time,e.ip FROM archived_tests a JOIN events e ON e.id=a.id ORDER BY e.time DESC,e.id DESC",
@@ -233,7 +307,27 @@ export function database(
     if (["case-file", "registry", "remove-registry"].includes(action))
       return hub.change(body, actor);
     let target = "";
-    if (action === "archive-test" || action === "restore-test") {
+    if (action === "save-reviewed-cache") {
+      const batch = recovery();
+      if (!batch || confirmed !== true || batch.summary.token !== body.token)
+        return "Cached observations changed. Refresh and confirm the current selection.";
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        for (const row of batch.rows) pin.run(...row, "Recovered cache");
+        db.exec("COMMIT");
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+      target = String(batch.rows.length);
+    } else if (action === "clear-manual-history") {
+      if (
+        !address ||
+        confirmed !== true ||
+        !q("DELETE FROM manual_verdicts WHERE ip=?").run(address).changes
+      )
+        return "Confirm removal for a source with saved manual verdicts.";
+    } else if (action === "archive-test" || action === "restore-test") {
       if (confirmed !== true || !Number.isSafeInteger(id) || !address)
         return "Confirm the selected test event.";
       db.exec("BEGIN IMMEDIATE");
@@ -262,8 +356,7 @@ export function database(
         db.exec("ROLLBACK");
         throw error;
       }
-    }
-    if (action === "case") {
+    } else if (action === "case") {
       const problem = cases.change(body, actor);
       if (problem) return problem;
       target = "#" + body.incident + " " + body.stage;
@@ -375,14 +468,26 @@ export function database(
     audit,
     source,
     remember,
-    reputation(address) {
-      return q(
-        "SELECT provider,at,data FROM reputation WHERE ip=? AND at>=? ORDER BY at DESC LIMIT 500",
-      )
-        .all(address, Date.now() - config.retention * day)
-        .map(({ provider, at, data }) => ({
+    saveManual,
+    hasManual(address) {
+      return !!q("SELECT 1 FROM manual_verdicts WHERE ip=?").get(address);
+    },
+    reputation(address, includeManual = true) {
+      return q(`SELECT provider,at,data,NULL AS origin FROM reputation r WHERE ip=? AND at>=?
+        AND NOT EXISTS (SELECT 1 FROM manual_verdicts m WHERE ? AND m.ip=r.ip AND m.at=r.at AND m.provider=r.provider)
+        UNION ALL SELECT provider,at,data,origin FROM manual_verdicts WHERE ip=? AND ?
+        ORDER BY at DESC, provider LIMIT 500`)
+        .all(
+          address,
+          Date.now() - config.retention * day,
+          Number(includeManual),
+          address,
+          Number(includeManual),
+        )
+        .map(({ provider, at, data, origin }) => ({
           provider,
           at,
+          ...(origin && { origin }),
           ...JSON.parse(data),
         }));
     },

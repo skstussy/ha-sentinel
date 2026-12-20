@@ -19,14 +19,25 @@ const command = z.union([
     confirmed: z.literal(true),
   }),
   z.strictObject({ cancel: z.uuid() }),
+  z.strictObject({ cancelBatch: z.uuid() }),
+  z.strictObject({
+    ips: z.array(target).min(1).max(24),
+    providers: z.array(z.enum(providerNames)).min(1).max(providerNames.length),
+    confirmed: z.literal(true),
+  }),
 ]);
 
 export function assessment(observations, attempts, matches) {
   const evidence = confidence(observations);
   const signals = networkEvidence({ observations });
-  const flags = ["vpn", "proxy", "hosting", "tor"].filter((k) =>
-    signals.some((r) => r[k] === true),
-  );
+  const flags = [
+    "vpn",
+    "proxy",
+    "hosting",
+    "tor",
+    "relay",
+    "residentialProxy",
+  ].filter((k) => signals.some((r) => r[k] === true));
   const lines = [
     attempts === 1 ? "One retained failure." : attempts + " retained failures.",
   ];
@@ -36,6 +47,7 @@ export function assessment(observations, attempts, matches) {
   if (flags.includes("vpn")) lines.push("A provider flagged VPN use.");
   if (flags.includes("proxy")) lines.push("A provider flagged a proxy.");
   if (flags.includes("tor")) lines.push("An exit node was reported.");
+  if (flags.includes("relay")) lines.push("A privacy relay was reported.");
   if (!signals.some((r) => r.vpn != null || r.proxy != null))
     lines.push("VPN and proxy status unknown.");
   const devices = matches.filter((r) => r.kind === "Device").length;
@@ -49,10 +61,21 @@ export function assessment(observations, attempts, matches) {
 
 export function ipTools(store, intel, bans = () => [], usage = () => ({})) {
   const jobs = new Map();
-  let running = false,
+  let timer,
+    running = false,
     closed = false;
+  const savedEvent = store.db.prepare(
+    "SELECT 1 FROM monitor_events WHERE ip=? LIMIT 1",
+  );
+  function retained(address) {
+    return (
+      !!savedEvent.get(address) ||
+      store.hasManual(address) ||
+      bans().some((b) => b.ip === address && b.review)
+    );
+  }
   const latest = store.db.prepare(
-    "SELECT ip, json_extract(data,'$.asn') as asn, time FROM monitor_events ORDER BY time DESC,id DESC LIMIT 25001",
+    "SELECT ip, json_extract(data,'$.asn') as asn, json_extract(data,'$.org') as org, json_extract(data,'$.isp') as isp, time FROM monitor_events ORDER BY time DESC,id DESC LIMIT 25001",
   );
   const cacheExpiry = store.db.prepare(
     "SELECT expires FROM provider_cache WHERE service=? AND address=? AND observed=?",
@@ -60,29 +83,75 @@ export function ipTools(store, intel, bans = () => [], usage = () => ({})) {
   function list() {
     for (const [id, j] of jobs)
       if (j.end && j.end < Date.now() - 600000) jobs.delete(id);
-    return [...jobs.values()]
-      .reverse()
-      .map((j) => ({ ...j, status: { ...j.status } }));
+    return [...jobs.values()].reverse().map(({ waits, ...j }) => ({
+      ...j,
+      status: { ...j.status },
+      saved: [...j.saved],
+    }));
   }
   async function processQueue() {
-    if (running) return;
+    if (running || closed) return;
+    clearTimeout(timer);
     running = true;
     try {
       for (const job of jobs.values()) {
         if (closed) break;
         if (job.end) continue;
+        if (job.batch && !retained(job.ip)) {
+          job.phase = "Source no longer retained";
+          job.end = Date.now();
+          continue;
+        }
         job.phase = "Running";
         for (const provider of job.providers) {
           if (closed || job.end) break;
+          if (Object.hasOwn(job.status, provider) && !job.waits[provider])
+            continue;
+          const enabled =
+            store.config.osintMode === "active" &&
+            store.config.providers.includes(provider) &&
+            !usage()[provider]?.disabled;
+          if (enabled && job.waits[provider] > Date.now()) continue;
+          delete job.waits[provider];
           job.current = provider;
           let status = "Disabled";
-          if (
-            store.config.osintMode === "active" &&
-            store.config.providers.includes(provider)
-          ) {
+          if (enabled) {
             try {
+              // The shared lookup checks its cache before reserving a request.
+              // Other providers and cached addresses can finish during a cooldown.
               const result = await intel(job.ip, [provider]);
               status = result.diagnostics?.[provider] || "No match";
+              if (
+                job.batch &&
+                status === "Rate limited" &&
+                !job.end &&
+                !closed
+              ) {
+                const gate = usage()[provider];
+                if (!gate?.disabled && gate?.until > Date.now()) {
+                  job.waits[provider] = gate.until;
+                  job.status[provider] = "Waiting for quota";
+                  continue;
+                }
+              }
+              if (
+                !closed &&
+                !job.end &&
+                ["Checked", "Cached"].includes(status)
+              ) {
+                try {
+                  if (
+                    store.saveManual(
+                      job.ip,
+                      provider,
+                      result.observations?.[provider],
+                    )
+                  )
+                    job.saved.push(provider);
+                } catch {
+                  status += " · Could not save verdict";
+                }
+              }
             } catch {
               status = "Unavailable";
             }
@@ -92,13 +161,31 @@ export function ipTools(store, intel, bans = () => [], usage = () => ({})) {
           job.done++;
         }
         if (!job.end) {
-          job.phase = "Complete";
           job.current = "";
-          job.end = Date.now();
+          if (job.done === job.providers.length) {
+            job.phase = "Complete";
+            job.end = Date.now();
+            delete job.retryAt;
+          } else {
+            job.phase = "Waiting for quota";
+            job.retryAt = Math.min(...Object.values(job.waits));
+          }
         }
       }
     } finally {
       running = false;
+      const next = Math.min(
+        ...[...jobs.values()]
+          .filter((j) => !j.end && j.retryAt)
+          .map((j) => j.retryAt),
+      );
+      if (!closed && Number.isFinite(next)) {
+        timer = setTimeout(
+          processQueue,
+          Math.max(100, Math.min(60000, next - Date.now() + 20)),
+        );
+        timer.unref();
+      }
     }
   }
 
@@ -134,6 +221,11 @@ export function ipTools(store, intel, bans = () => [], usage = () => ({})) {
     for (const row of rows)
       for (const [name, e] of Object.entries(row.observations || {}))
         add(name, e, "Event", row.checkedAt);
+    const retained = store.reputation(address);
+    // Keep the original observation time when only a saved privacy verdict
+    // remains. Never attach it to a newer observation or renew the cache.
+    for (const { provider, origin: source, ...obs } of retained)
+      if (source && provider === "IPinfo") add(provider, obs, source);
     const asn =
       providerNames.map((p) => observations[p]?.asn).find(Boolean) ||
       rows[0]?.asn;
@@ -141,17 +233,27 @@ export function ipTools(store, intel, bans = () => [], usage = () => ({})) {
       related = new Map();
     const recent = latest.all();
     const ranges = new Map();
-    function consider(other, otherASN, time) {
+    const operators = new Set(
+      Object.values(observations)
+        .flatMap((o) => [o.org, o.isp, o.owner])
+        .filter((x) => typeof x === "string" && x.trim())
+        .map((x) => x.trim().toLowerCase()),
+    );
+    function consider(other, otherASN, time, names) {
       if (other === address) return;
       const sameASN = !!asn && String(asn) === String(otherASN);
       if (!ranges.has(other)) ranges.set(other, prefix(other));
       const sameRange = ranges.get(other) === subnet;
-      if (!sameASN && !sameRange) return;
+      const sameProvider = names.some(
+        (x) => typeof x === "string" && operators.has(x.trim().toLowerCase()),
+      );
+      if (!sameASN && !sameRange && !sameProvider) return;
       const prev = related.get(other);
       related.set(other, {
         ip: other,
         sameASN: sameASN || !!prev?.sameASN,
         sameRange,
+        sameProvider: sameProvider || !!prev?.sameProvider,
         time: Math.max(time || 0, prev?.time || 0),
       });
     }
@@ -161,8 +263,14 @@ export function ipTools(store, intel, bans = () => [], usage = () => ({})) {
           b.ip,
           b.review.GeoLite2?.evidence?.asn || b.review.IPinfo?.evidence?.asn,
           b.banned,
+          Object.values(b.review).flatMap((r) => [
+            r.evidence?.org,
+            r.evidence?.isp,
+            r.evidence?.owner,
+          ]),
         );
-    for (const r of recent.slice(0, 25000)) consider(r.ip, r.asn, r.time);
+    for (const r of recent.slice(0, 25000))
+      consider(r.ip, r.asn, r.time, [r.org, r.isp]);
     const labels = store.hub
       .match({ ip: address, asn })
       .map(({ kind, label }) => ({ kind, label }));
@@ -170,7 +278,7 @@ export function ipTools(store, intel, bans = () => [], usage = () => ({})) {
     const history = reputation(
       [...rows, { observations }],
       ban,
-      store.reputation(address),
+      retained,
       initial,
     );
     const budget = usage();
@@ -200,6 +308,34 @@ export function ipTools(store, intel, bans = () => [], usage = () => ({})) {
     const parsed = ipaddr.process(address);
     const logged = rows.filter((r) => r.source === "Home Assistant log");
     const clients = [...new Set(logged.map((r) => r.agent).filter(Boolean))];
+    const mobile = Object.values(observations).some(
+      (o) => o.networkType === "Mobile ISP" || o.mobile === true,
+    );
+    // Cross-address hints require both a shared network and a matching
+    // forwarded client family. Never infer a device from a carrier alone.
+    const deviceClues = store.hub
+      .registry()
+      .filter((d) => d.kind === "Device" && d.agent)
+      .flatMap((d) => {
+        const link = related.get(d.target);
+        if (d.target !== address && !link?.sameASN && !link?.sameRange)
+          return [];
+        const hits = logged.filter(
+          (e) => e.agent && e.agent.toLowerCase() === d.agent.toLowerCase(),
+        );
+        if (!hits.length) return [];
+        return [
+          {
+            label: d.label,
+            exact: d.target === address,
+            near: hits.some(
+              (e) =>
+                ban?.banned != null && Math.abs(e.time - ban.banned) <= 900000,
+            ),
+            count: hits.length,
+          },
+        ];
+      });
     // Never export arbitrary provider strings, identifiers, coordinates or local labels.
     const redacted = {
       attempts: rows.length,
@@ -220,6 +356,7 @@ export function ipTools(store, intel, bans = () => [], usage = () => ({})) {
       flags: analysis.flags,
       deviceMatches: analysis.devices,
       checks: history.length,
+      deviceClues: deviceClues.length,
       providers: services.filter((r) => r.data).map((r) => r.name),
     };
     return {
@@ -232,9 +369,12 @@ export function ipTools(store, intel, bans = () => [], usage = () => ({})) {
       observations,
       services,
       labels,
+      mobile,
+      deviceClues,
       analysis,
       redacted,
       history,
+      hasManual: store.hasManual(address),
       attempts: rows.length,
       forwarded: logged.length,
       clients,
@@ -257,6 +397,7 @@ export function ipTools(store, intel, bans = () => [], usage = () => ({})) {
     evaluate,
     stop() {
       closed = true;
+      clearTimeout(timer);
       jobs.clear();
     },
     async run(body) {
@@ -266,20 +407,32 @@ export function ipTools(store, intel, bans = () => [], usage = () => ({})) {
           error:
             "Enter one IPv4 or IPv6 address and choose supported providers.",
         };
-      const { ip: address, providers, cancel } = parsed.data;
-      if (cancel) {
-        const job = jobs.get(cancel);
-        if (!job || job.end) return { error: "No active job." };
-        job.end = Date.now();
-        job.phase = "Stopped";
-        job.current = "";
+      const { ip: address, ips, providers, cancel, cancelBatch } = parsed.data;
+      if (closed) return { error: "Queue stopped." };
+      if (cancel || cancelBatch) {
+        const pending = [...jobs.values()].filter(
+          (j) => !j.end && (cancel ? j.id === cancel : j.batch === cancelBatch),
+        );
+        if (!pending.length) return { error: "No active job." };
+        for (const job of pending) {
+          job.end = Date.now();
+          job.phase = "Stopped";
+          job.current = "";
+          delete job.retryAt;
+        }
         return { ok: true };
       }
       if (!providers) return { result: await evaluate(address) };
+      const addresses = [...new Set(ips || [address])];
+      if (ips && addresses.some((a) => !retained(a)))
+        return {
+          error:
+            "Bulk checks require retained sources. Refresh your selection.",
+        };
       if (
         !intel ||
         store.config.osintMode !== "active" ||
-        addressKind(address) !== "public" ||
+        addresses.some((a) => addressKind(a) !== "public") ||
         providers.some(
           (p) => p === "GeoLite2" || !store.config.providers.includes(p),
         )
@@ -289,23 +442,32 @@ export function ipTools(store, intel, bans = () => [], usage = () => ({})) {
             "Active OSINT requires a public IP and saved external providers.",
         };
       const current = list();
-      if (current.some((j) => j.ip === address && !j.end))
+      if (current.some((j) => addresses.includes(j.ip) && !j.end))
         return { error: "Already queued." };
-      if (current.filter((j) => !j.end).length >= 24)
+      if (current.filter((j) => !j.end).length + addresses.length > 24)
         return { error: "Queue full. Try again later." };
-      if (jobs.size >= 64) jobs.delete(current.reverse().find((j) => j.end).id);
-      const job = {
-        id: randomUUID(),
-        ip: address,
-        providers: [...new Set(providers)],
-        status: {},
-        done: 0,
-        phase: "Queued",
-        start: Date.now(),
-      };
-      jobs.set(job.id, job);
+      const batch = ips ? randomUUID() : undefined,
+        ids = [];
+      const finished = current.reverse().filter((j) => j.end);
+      for (const item of addresses) {
+        if (jobs.size >= 64) jobs.delete(finished.shift().id);
+        const job = {
+          id: randomUUID(),
+          batch,
+          waits: {},
+          ip: item,
+          providers: [...new Set(providers)],
+          status: {},
+          saved: [],
+          done: 0,
+          phase: "Queued",
+          start: Date.now(),
+        };
+        jobs.set(job.id, job);
+        ids.push(job.id);
+      }
       void processQueue();
-      return { job: job.id };
+      return batch ? { batch, jobs: ids } : { job: ids[0] };
     },
   };
 }

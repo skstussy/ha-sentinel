@@ -1,3 +1,13 @@
+# 2.0.3
+
+- Confirmed manual reputation checks now appear in IP Tools and Investigation Centre, including for addresses without retained login events. Local verdicts survive cache expiry, restarts and routine retention until cleared per address.
+- Save still-cached verdicts for previously reviewed bans without another lookup. The timeline identifies recovered observations separately and counts repeated cache hits once.
+- Compare VPN, proxy, residential proxy, hosting, relay and Tor evidence in **IP Tools → Network privacy**. Optional local MaxMind Anonymous IP and Anonymous Plus files and an opt-in IPinfo Plus mode extend coverage. Missing signals remain unknown.
+- Queue up to 24 retained public sources, reuse the shared request cache and wait for provider budgets automatically. Cancel remaining work from the queue.
+- Inspect reputation trends, configurable stale evidence warnings, shared infrastructure and mobile device clues. Compare two sources locally and export a redacted report.
+
+Back up Sentinel. Update the app in **Settings → Apps** and the companion in HACS, then restart Home Assistant. Verify both versions in **System Health**. Use **IP Tools → Save cached verdicts for reviewed bans** before older cached results expire. Optional privacy databases require separate access. No new Home Assistant permissions are required.
+
 # 2.0.2
 
 - Open **IP Tools** for IPv4 and IPv6 classification, ASN and subnet relationships, saved provider evidence, HA log correlation, device labels, reputation timelines and a redacted JSON report.

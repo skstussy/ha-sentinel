@@ -196,9 +196,12 @@ export function reputation(rows, ban, history = [], initial) {
     for (const field of ["abuse", "reports", "malicious"])
       if (Number.isFinite(data[field]) && data[field] >= 0)
         row[field] = data[field];
-    for (const field of ["noise", "tor"])
+    for (const field of ["noise", "tor", "vpn", "proxy", "relay"])
       if (typeof data[field] === "boolean") row[field] = data[field];
-    byTime.set(key, row);
+    if (["IP Tools", "Recovered cache"].includes(data.origin))
+      row.origin = data.origin;
+    // Offline database lookups are repeatable reads, not provider checks.
+    if (name !== "GeoLite2") byTime.set(key, row);
   }
   function event(e) {
     if (e.source === "Simulation") add("Simulation", e, e.time);
@@ -225,6 +228,10 @@ export function reputation(rows, ban, history = [], initial) {
     reports,
     tor,
     noise,
+    vpn,
+    proxy,
+    relay,
+    origin,
   } of byTime.values()) {
     const labels = [];
     if (abuse != null) labels.push(abuse + "% abuse confidence");
@@ -232,8 +239,20 @@ export function reputation(rows, ban, history = [], initial) {
     if (noise != null)
       labels.push(noise ? "Scanner observed" : "No scanner signal");
     if (tor != null) labels.push(tor ? "Tor exit" : "No Tor signal");
+    if (vpn != null) labels.push(vpn ? "VPN detected" : "No VPN signal");
+    if (relay != null)
+      labels.push(relay ? "Privacy relay detected" : "No relay signal");
+    if (proxy != null)
+      labels.push(proxy ? "Proxy detected" : "No proxy signal");
     if (!labels.length && reports == null) continue;
-    series.push({ name, at, label: labels.join(" · "), score: abuse, reports });
+    series.push({
+      name,
+      at,
+      label: labels.join(" · "),
+      score: abuse,
+      reports,
+      ...(origin && { origin }),
+    });
   }
   return series.sort((a, b) => b.at - a.at || a.name.localeCompare(b.name));
 }

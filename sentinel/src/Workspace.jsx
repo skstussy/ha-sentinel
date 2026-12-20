@@ -318,7 +318,7 @@ function Profile({ ip, state, ban, open, go, api }) {
         <History />
         Reputation history
       </h3>
-      <Verdicts series={series} />
+      <Verdicts series={series} state={state} />
       {ban && head && (
         <label className="matchRef">
           Compare device against{" "}

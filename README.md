@@ -23,7 +23,7 @@ All screenshots use isolated simulated data. [Mobile](docs/mobile.png) · [Inter
 
 ![Midnight Sentinel with a local map and simulated alerts](docs/midnight.png)
 
-## Upgrading to 2.0.2
+## Upgrading to 2.0.3
 
 Back up Sentinel first. In Home Assistant, update **HA Sentinel** under **Settings → Apps** and update the companion separately in HACS. Restart Home Assistant after the HACS change. Open **System Health** in Sentinel to check both versions. Companion snapshots must be enabled for the version check. An older companion or a stale signal displays as unconfirmed.
 
@@ -39,7 +39,15 @@ Enter an IPv4 or IPv6 address in **IP Tools**, or open a source in Command Cente
 
 Choose **Settings → Intelligence providers → Investigation mode**. New installations start in **Passive** mode. **Active OSINT** automatically checks public sources from new failures using enabled services. Upgrades preserve existing provider choices and automatic lookups. Active OSINT can disclose addresses to those services. Neither mode probes remote hosts.
 
-Provider results survive restarts. Adjust the lifetime under **Settings → Request limits**. [Read about caching, background checks and privacy](sentinel/DOCS.md#ip-tools).
+**Saved manual checks.** After you confirm a provider check, **IP Tools** and **Investigation Centre → Reputation timeline** share the saved verdict. This includes checks on IPs without a login event. The local record survives restarts, cache expiry and routine event cleanup until you clear it under **IP Tools → Manage saved verdicts**. Reusing an observation keeps its original time and counts once.
+
+When upgrading from 2.0.2, open **IP Tools → Save cached verdicts for reviewed bans** while the results are still cached. This optional recovery uses no provider requests. Expired or overwritten cache entries cannot be reconstructed.
+
+Adjust the request cache lifetime under **Settings → Request limits**. [Read about caching, background checks and privacy](sentinel/DOCS.md#ip-tools).
+
+**Bulk investigation.** In Active OSINT, select up to 24 retained public sources and the providers to use. Review the addresses and confirm. Sentinel reuses cached results, waits for provider budgets and lets you stop the batch. **Compare two addresses** reads local evidence and offers a redacted comparison report.
+
+**VPN and proxy evidence.** For local detection, supply an optional licensed `GeoIP2-Anonymous-IP.mmdb` or `GeoIP-Anonymous-Plus.mmdb` in `/share` and enable GeoLite2. Alternatively, enable IPinfo and **Use IPinfo Plus lookup API** with an eligible token. GeoLite2 City and ASN alone do not supply VPN verdicts. [Setup and interpretation](sentinel/DOCS.md#network-privacy).
 
 ## Command Center
 

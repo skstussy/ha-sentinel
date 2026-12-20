@@ -82,9 +82,23 @@ export function networkEvidence(record) {
       : record.observations[provider];
     if (!data) continue;
     const fields = {};
+    if (
+      provider === "GeoLite2" &&
+      ["GeoIP2-Anonymous-IP", "GeoIP-Anonymous-Plus"].includes(
+        data.privacySource,
+      )
+    )
+      fields.source = data.privacySource;
     if (typeof data.networkType === "string" && data.networkType.trim())
       fields.networkType = data.networkType.trim();
-    for (const key of ["vpn", "proxy", "tor", "residential"])
+    for (const key of [
+      "vpn",
+      "proxy",
+      "tor",
+      "residential",
+      "residentialProxy",
+      "relay",
+    ])
       if (typeof data[key] === "boolean") fields[key] = data[key];
     if (fields.networkType === "Residential ISP") fields.residential = true;
     if (typeof data.cloud === "boolean") fields.hosting = data.cloud;
@@ -105,6 +119,8 @@ export const signalLabels = {
   hosting: "Hosting",
   tor: "Tor exit",
   residential: "Residential ISP",
+  residentialProxy: "Residential proxy",
+  relay: "Privacy relay",
 };
 export function networkTags(rows) {
   return Object.entries(signalLabels)
@@ -145,11 +161,11 @@ export function replayHistory(events, items = []) {
       lon: geo?.lon,
       city: geo?.city,
       asn: local?.asn || remote?.asn,
-      vpn: remote?.vpn,
-      proxy: remote?.proxy,
+      vpn: local?.vpn || remote?.vpn,
+      proxy: local?.proxy || remote?.proxy,
       hosting: intel?.hosting || remote?.hosting,
-      cloud: remote?.cloud,
-      tor: intel?.tor || review.Tor?.evidence?.tor,
+      cloud: local?.cloud || remote?.cloud,
+      tor: local?.tor || remote?.tor || intel?.tor || review.Tor?.evidence?.tor,
       noise: review.GreyNoise?.evidence?.noise,
       org: local?.org || remote?.org,
       abuse: intel?.abuse,
@@ -178,6 +194,7 @@ export function confidence(observations = {}) {
     tor: "Tor",
     vpn: "VPN",
     proxy: "Proxy",
+    relay: "Privacy relay",
     cloud: "Hosting",
   })) {
     const values = rows
@@ -278,6 +295,8 @@ export const defaults = {
   retention: 90,
   osintMode: "passive",
   cacheHours: 24,
+  staleHours: 72,
+  ipinfoPlus: false,
   providers: [],
   notify: false,
   mobile: "",

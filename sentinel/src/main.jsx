@@ -259,15 +259,19 @@ function App() {
         update((old) => ({ ...old, config: payload.config }));
       await refresh();
       say(
-        action === "archive-test"
-          ? "Test archived · Restore in Activity Log"
-          : action === "restore-test"
-            ? "Test restored"
-            : action === "import-bans"
-              ? "Ban investigation started"
-              : action === "cancel-import"
-                ? "Ban investigation stopped"
-                : "Saved · " + action,
+        action === "save-reviewed-cache"
+          ? "Saved cached verdicts to Investigation Centre"
+          : action === "clear-manual-history"
+            ? "Cleared saved manual verdicts"
+            : action === "archive-test"
+              ? "Test archived · Restore in Activity Log"
+              : action === "restore-test"
+                ? "Test restored"
+                : action === "import-bans"
+                  ? "Ban investigation started"
+                  : action === "cancel-import"
+                    ? "Ban investigation stopped"
+                    : "Saved · " + action,
       );
       return true;
     } catch (e) {
@@ -1613,7 +1617,7 @@ function SettingsForm({ page, config, health, demo, action, usage }) {
           window.confirm(
             "Permanently delete events, case files, reviews and audit entries older than " +
               c.retention +
-              " days?",
+              " days? Saved manual verdicts remain until cleared in IP Tools.",
           )
         ) {
           busy(true);
@@ -1832,6 +1836,24 @@ function SettingsForm({ page, config, health, demo, action, usage }) {
             3650,
           )}
           <h3>Intelligence providers</h3>
+          {field(
+            "staleHours",
+            "Warn when evidence is older than (hours)",
+            "number",
+            1,
+            8760,
+          )}
+          {field(
+            "ipinfoPlus",
+            "Use IPinfo Plus lookup API (requires an eligible token)",
+            "checkbox",
+          )}
+          <small>
+            Choose Plus only with a compatible account. The two IPinfo modes
+            share request limits. A mode change requires a matching cache entry.
+            For offline privacy signals, install an optional MaxMind Anonymous
+            IP or Anonymous Plus file and enable GeoLite2.
+          </small>
           <label>
             Investigation mode{" "}
             <select

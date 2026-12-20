@@ -37,7 +37,7 @@ function NetworkDetails({ rows }) {
     <div className="networkDetails">
       {rows.map((row) => (
         <div key={row.provider} className="networkRow">
-          <strong>{row.provider}</strong>
+          <strong>{row.source || row.provider}</strong>
           <span>
             {row.networkType}
             {Object.entries(signalLabels).map(([key, label]) => {

@@ -160,11 +160,66 @@ test("provider buttons use saved settings and cache without recording failures",
     await p.getByLabel("IP address to investigate").fill(providerTestIP);
     await p.getByRole("button", { name: "Run local tools" }).click();
     await expect(p.locator(".toolsPage")).toContainText("0% abuse confidence");
+    expect(app.store.reputation(providerTestIP)).toEqual([]);
     await p.getByLabel("Check AbuseIPDB").check();
     p.once("dialog", (dialog) => dialog.accept());
     await p.getByText("Queue selected checks").click();
     await expect(p.locator(".toolsPage")).toContainText("AbuseIPDB · Cached");
     await expect(p.locator(".toolsPage")).toContainText("Cache expires");
+    await expect(p.locator(".toolsPage")).toContainText("IP Tools · Saved");
+    await p.getByRole("button", { name: "Open case file" }).click();
+    const timeline = p.locator(".verdicts");
+    await expect(timeline).toContainText("Reputation timeline · 1 check");
+    await timeline.locator("summary").click();
+    await expect(timeline).toContainText("IP Tools · Saved");
+    await expect(timeline).toContainText("0% abuse confidence");
+    app.store.db.exec("DELETE FROM provider_cache");
+    await p.getByRole("button", { name: "Open IP Tools" }).click();
+    await expect(p.locator(".toolsPage")).toContainText("IP Tools · Saved");
+    await p.getByText("Manage saved verdicts").click();
+    p.once("dialog", (dialog) => dialog.accept());
+    await p.getByText("Clear saved verdicts for this IP").click();
+    await expect(p.locator(".toolsPage")).toContainText(
+      "No retained provider verdicts",
+    );
+    expect(app.store.reputation(providerTestIP)).toEqual([]);
+    // Simulate an upgrade with reviewed sources and a newer cache observation.
+    const now = Date.now();
+    for (let i = 1; i <= 12; i++) {
+      const source = "1.1.1." + i;
+      app.store.db.prepare("INSERT INTO ban_reviews VALUES(?,?,?,?)").run(
+        source,
+        now - 60000,
+        now - 40000,
+        JSON.stringify({
+          AbuseIPDB: { evidence: { at: now - 40000, abuse: 20 } },
+        }),
+      );
+      app.store.db
+        .prepare("INSERT INTO provider_cache VALUES(?,?,?,?,?)")
+        .run(
+          "AbuseIPDB",
+          source,
+          now - 10000,
+          now + 300000,
+          JSON.stringify({ abuse: 12, reports: 6 }),
+        );
+    }
+    await p.getByTitle("Refresh data").click();
+    await expect(p.locator(".toolsPage")).toContainText(
+      "12 newer cached verdicts",
+    );
+    p.once("dialog", (dialog) => dialog.accept());
+    await p.getByText("Save cached verdicts for reviewed bans").click();
+    await expect(
+      p.getByText("Save cached verdicts for reviewed bans"),
+    ).toHaveCount(0);
+    app.store.db.exec("DELETE FROM provider_cache");
+    await p.locator("nav").getByText("Investigation Centre").click();
+    await expect(p.locator(".caseList button")).toHaveCount(12);
+    await timeline.locator("summary").click();
+    await expect(timeline).toContainText("Recovered cache · Saved");
+    await expect(timeline).toContainText("12% abuse confidence · 6 reports");
     expect(calls).toBe(1);
     expect(app.store.sensors().failed_logins).toBe(0);
   } finally {
@@ -172,6 +227,123 @@ test("provider buttons use saved settings and cache without recording failures",
     server.close();
     app.close();
     rmSync(root, { recursive: true, force: true });
+  }
+});
+test("bulk investigations, privacy, trends, filtered links and local comparison", async ({
+  page: p,
+}) => {
+  const { mkdtempSync, rmSync, readFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { once } = await import("node:events");
+  const { makeApp } = await import("../server.mjs");
+  const dir = mkdtempSync(join(tmpdir(), "sentinel-batch-"));
+  const env = {
+    ADMIN_PASSWORD: "test-only-password-1234",
+    DATA_DIR: dir,
+    ABUSEIPDB_KEY: "fixture-only",
+    IPINFO_TOKEN: "fixture-only",
+  };
+  const app = await makeApp(env, []),
+    server = app.app.listen(0, "127.0.0.1");
+  const original = globalThis.fetch;
+  let calls = 0;
+  try {
+    await once(server, "listening");
+    globalThis.fetch = async (url) => {
+      calls++;
+      if (new URL(url).hostname === "api.ipinfo.io")
+        return Response.json({
+          anonymous: {
+            is_vpn: true,
+            is_proxy: false,
+            is_relay: false,
+            is_tor: true,
+            name: "Sample service",
+          },
+          as: { asn: "AS64500", name: "Example Networks" },
+        });
+      if (new URL(url).hostname !== "api.abuseipdb.com")
+        throw Error("Unexpected host");
+      return Response.json({
+        data: {
+          abuseConfidenceScore: 64,
+          totalReports: 112,
+          isTor: false,
+          usageType: "Mobile ISP",
+        },
+      });
+    };
+    const ips = ["1.1.1.1", "1.0.0.1"];
+    for (const ip of ips) {
+      app.store.record({
+        ip,
+        source: "Home Assistant log",
+        agent: "Mobile test",
+        asn: 64500,
+        org: "Example Networks",
+      });
+      app.store.remember(ip, {
+        AbuseIPDB: { at: Date.now() - 5 * 86400000, abuse: 32, reports: 12 },
+      });
+    }
+    const before = app.store.sensors();
+    await p.goto("http://127.0.0.1:" + server.address().port);
+    await p.getByPlaceholder("Administrator password").fill(env.ADMIN_PASSWORD);
+    await p.getByText("Sign in").click();
+    await p.locator("nav").getByText("Settings").click();
+    await p.getByLabel("Investigation mode").selectOption("active");
+    await p.getByLabel("Use IPinfo Plus").check();
+    await p.getByLabel("Warn when evidence").fill("48");
+    for (const name of ["IPinfo", "AbuseIPDB"])
+      await p.getByRole("checkbox", { name, exact: true }).check();
+    await p.getByText("Save changes", { exact: true }).click();
+    await expect.poll(() => app.store.config.staleHours).toBe(48);
+    await p.getByTitle("IP Tools", { exact: true }).click();
+    const tools = p.locator(".toolsPage");
+    await p.getByLabel("IP address to investigate").fill(ips[0]);
+    await p.getByRole("button", { name: "Run local tools" }).click();
+    await expect(tools).toContainText("Stale");
+    await p.getByText(/Bulk investigation ·/).click();
+    for (const name of [...ips, "Bulk · IPinfo", "Bulk · AbuseIPDB"])
+      await p.getByRole("checkbox", { name, exact: true }).check();
+    p.once("dialog", (d) => d.accept());
+    await p.getByText("Queue 2 sources").click();
+    await expect(tools).toContainText("Batch · 2 of 2 finished", {
+      timeout: 10000,
+    });
+    await expect(p.locator(".privacyMatrix")).toContainText("Disputed");
+    await expect(tools).toContainText("Sample service");
+    await expect(tools).toContainText("Device correlation");
+    await expect(tools.locator(".verdictTrend")).toHaveCount(2);
+    await expect(tools).toContainText("+32 pts");
+    await p.getByRole("button", { name: "Provider · 1", exact: true }).click();
+    await p.getByText("Compare two addresses").click();
+    await p.getByLabel("Second IP address").fill(ips[1]);
+    await p.getByText("Compare locally").click();
+    await expect(tools.locator(".evidencePair>div")).toHaveCount(2);
+    const [file] = await Promise.all([
+      p.waitForEvent("download"),
+      p.getByText("Redacted comparison report").click(),
+    ]);
+    const body = readFileSync(await file.path(), "utf8");
+    expect(JSON.parse(body).sources).toHaveLength(2);
+    expect(body).not.toMatch(
+      /1\.1\.1\.1|1\.0\.0\.1|Example Networks|Sample service|Mobile test|64500|fixture-only/,
+    );
+    await p.setViewportSize({ width: 360, height: 790 });
+    expect(
+      await p.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+    ).toBeLessThanOrEqual(1);
+    await p.getByTitle("Screenshot privacy").click();
+    await expect(tools).toHaveCount(0);
+    expect(calls).toBe(4);
+    expect(app.store.sensors()).toEqual(before);
+  } finally {
+    globalThis.fetch = original;
+    server.close();
+    app.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 test("local IP investigation, diagnostics and private report", async ({
@@ -508,6 +680,14 @@ test("cached reviews populate both timelines and expose geography without provid
       await expect(evidence).toContainText("VPN · Reported");
       await expect(evidence).toContainText("Proxy · No signal");
       await expect(evidence).not.toContainText("Unknown in saved evidence");
+      await expect(timeline.locator("summary")).toHaveText(
+        "Reputation timeline · 2 checks",
+      );
+      await timeline.locator("summary").click();
+      await expect(timeline.locator(".evidenceLine")).toHaveCount(2);
+      await expect(timeline).toContainText("VPN detected · No proxy signal");
+      await expect(timeline).toContainText("0% abuse confidence");
+      continue;
     }
     await expect(timeline.locator("summary")).toHaveText(
       "Reputation timeline · 1 check",

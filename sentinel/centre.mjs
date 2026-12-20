@@ -70,7 +70,12 @@ export function centre(db, audit, config) {
       "SELECT data FROM monitor_events WHERE ip=? ORDER BY time DESC,id DESC LIMIT 1",
     ).get(address);
     const e = last && JSON.parse(last.data);
-    if (!ban && !last) return null;
+    if (
+      !ban &&
+      !last &&
+      !q("SELECT 1 FROM manual_verdicts WHERE ip=?").get(address)
+    )
+      return null;
     return {
       ban: ban?.banned,
       review: ban && JSON.parse(ban.data),
@@ -109,7 +114,8 @@ export function centre(db, audit, config) {
       if ((old?.revision || 0) !== revision)
         return "This file changed. Reload before saving.";
       const initial = old?.initial || evidence(address);
-      if (!initial) return "Select a retained event or reviewed ban.";
+      if (!initial)
+        return "Select a retained event, reviewed ban or saved manual verdict.";
       const changes = old?.changes || [];
       if (changes.length >= 200) return "Case history is full.";
       changes.push({ time: now, stage, note, reason, attachment });

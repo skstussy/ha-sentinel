@@ -14,6 +14,7 @@ const cdn =
   "mm-prod-geoip-databases.a2649acb697e2c09b632799562c076f2.r2.cloudflarestorage.com";
 const limit = 256 * 1024 * 1024;
 const editions = ["City", "ASN"];
+const privacyEditions = ["GeoIP-Anonymous-Plus", "GeoIP2-Anonymous-IP"];
 const file = (kind) => "GeoLite2-" + kind + ".mmdb";
 
 function bounded() {
@@ -61,7 +62,9 @@ async function checked(path, kind) {
   const reader = await readMMDB(path);
   const { databaseType, buildEpoch } = reader.metadata;
   if (
-    !["GeoLite2-" + kind, "GeoIP2-" + kind].includes(databaseType) ||
+    !(privacyEditions.includes(kind)
+      ? databaseType === kind
+      : ["GeoLite2-" + kind, "GeoIP2-" + kind].includes(databaseType)) ||
     !Number.isFinite(+buildEpoch) ||
     +buildEpoch > Date.now() + day
   )
@@ -86,12 +89,46 @@ export async function geoDatabases(
     opts.geolite_auto_update === true || env.GEOLITE_AUTO_UPDATE === "true";
   const configured = !!(account && key);
   const active = {};
+  let privacy;
   let pending,
     stopped = false;
   const managed = (kind) => join(root, file(kind));
   const manual = (kind) =>
     env["GEOLITE_" + kind.toUpperCase()] || join("/share", file(kind));
   async function reload() {
+    // Optional licensed files are supplied locally. Never request them with
+    // GeoLite credentials or send a source address to MaxMind.
+    let next,
+      invalidPrivacy = false;
+    for (const edition of privacyEditions) {
+      const path =
+        env[
+          edition === privacyEditions[0]
+            ? "GEOIP_ANONYMOUS_PLUS"
+            : "GEOIP_ANONYMOUS_IP"
+        ] || join("/share", edition + ".mmdb");
+      try {
+        const info = await stat(path);
+        const candidate =
+          privacy?.path === path &&
+          privacy.mtime === info.mtimeMs &&
+          privacy.reader.metadata.databaseType === edition
+            ? privacy
+            : await checked(path, edition);
+        if (!next || candidate.built > next.built) next = candidate;
+      } catch (e) {
+        if (e.code !== "ENOENT") invalidPrivacy = true;
+      }
+    }
+    privacy = next;
+    health["Network privacy"] = privacy
+      ? privacy.reader.metadata.databaseType +
+        " · " +
+        new Date(privacy.built).toISOString().slice(0, 10) +
+        (invalidPrivacy ? " · Invalid alternate file" : "")
+      : invalidPrivacy
+        ? "Invalid database"
+        : "Optional database not installed";
     for (const kind of editions) {
       let best,
         invalid = false;
@@ -250,7 +287,7 @@ export async function geoDatabases(
       return testing;
     },
     testFiles(address) {
-      return editions
+      const status = editions
         .map((kind) => {
           if (!active[kind]) return kind + " unavailable";
           try {
@@ -265,6 +302,13 @@ export async function geoDatabases(
           }
         })
         .join(" · ");
+      if (!privacy) return status;
+      try {
+        privacy.reader.get(address);
+        return status + " · " + privacy.reader.metadata.databaseType + " read";
+      } catch {
+        return status + " · Privacy database read failed";
+      }
     },
     stop() {
       stopped = true;
@@ -273,8 +317,42 @@ export async function geoDatabases(
     lookup(address) {
       const g = active.City?.reader.get(address);
       const a = active.ASN?.reader.get(address);
-      if (!active.City && !active.ASN) throw Error("Missing database");
+      if (!active.City && !active.ASN && !privacy)
+        throw Error("Missing database");
+      let signals = {};
+      if (privacy) {
+        try {
+          const d = privacy.reader.get(address) || {};
+          // These databases omit negative flags. Absence is not a verdict.
+          signals = {
+            privacySource: privacy.reader.metadata.databaseType,
+            privacyBuilt: privacy.built,
+            vpn: d.is_anonymous_vpn === true || undefined,
+            proxy:
+              d.is_public_proxy === true ||
+              d.is_residential_proxy === true ||
+              undefined,
+            residentialProxy: d.is_residential_proxy === true || undefined,
+            tor: d.is_tor_exit_node === true || undefined,
+            cloud: d.is_hosting_provider === true || undefined,
+            privacyService:
+              typeof d.provider_name === "string" ? d.provider_name : undefined,
+            vpnConfidence:
+              Number.isInteger(d.anonymizer_confidence) &&
+              d.anonymizer_confidence > 0 &&
+              d.anonymizer_confidence <= 99
+                ? d.anonymizer_confidence
+                : undefined,
+            privacySeen: /^\d{4}-\d{2}-\d{2}$/.test(d.network_last_seen)
+              ? d.network_last_seen
+              : undefined,
+          };
+        } catch {
+          health["Network privacy"] = "Privacy database read failed";
+        }
+      }
       return {
+        ...signals,
         city: g?.city?.names?.en,
         region: g?.subdivisions?.[0]?.names?.en,
         cc: g?.country?.iso_code,
