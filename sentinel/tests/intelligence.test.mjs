@@ -15,6 +15,7 @@ import { database } from "../store.mjs";
 import { banReviews } from "../bans.mjs";
 import { setTimeout as wait } from "node:timers/promises";
 import {
+  countryConflict,
   confidence,
   investigationReport,
   providerNames,
@@ -31,6 +32,105 @@ import {
   reputation,
   timeBins,
 } from "../src/insights.mjs";
+test("legacy verdicts merge by observation time, with zero and false preserved", () => {
+  const at = Date.UTC(2025, 3, 10);
+  const evidence = { at, abuse: 0, reports: 0, tor: false };
+  const review = {
+    GeoLite2: { evidence: { at, cc: "CA" } },
+    AbuseIPDB: { checked: at + 1000, evidence },
+  };
+  const series = reputation([], { review });
+  assert.equal(series.length, 1);
+  assert.equal(series[0].at, at);
+  assert.equal(series[0].reports, 0);
+  assert.match(series[0].label, /0% abuse confidence · No Tor signal/);
+  const rows = reputation(
+    [
+      {
+        observations: {
+          AbuseIPDB: { at, abuse: 0 },
+          VirusTotal: { at, malicious: 0 },
+        },
+      },
+    ],
+    { review },
+    [
+      { provider: "AbuseIPDB", at, abuse: 0 },
+      { provider: "AbuseIPDB", at: at - 500, abuse: 21 },
+    ],
+    {
+      review,
+      event: { observations: { GreyNoise: { at: at - 50, noise: false } } },
+    },
+  );
+  assert.deepEqual(
+    rows.map((s) => s.name),
+    ["AbuseIPDB", "VirusTotal", "GreyNoise", "AbuseIPDB"],
+  );
+  assert.equal(rows[0].reports, 0);
+  assert.equal(rows[2].label, "No scanner signal");
+  assert.equal(rows[3].score, 21);
+  assert.equal(
+    reputation([], {
+      review: { AbuseIPDB: { checked: at, evidence: { reports: 1 } } },
+    })[0].at,
+    at,
+  );
+  assert.deepEqual(
+    reputation([], {
+      time: at,
+      review: {
+        AbuseIPDB: { evidence: { abuse: 5 } },
+        GeoLite2: review.GeoLite2,
+      },
+    }),
+    [],
+  );
+  assert.deepEqual(
+    reputation([
+      {
+        time: at,
+        observations: {
+          Tor: { at: null, tor: false },
+          AbuseIPDB: { at, abuse: null },
+        },
+      },
+    ]),
+    [],
+  );
+});
+test("country disagreement is per record and preserves the original replay pin", () => {
+  const observations = {
+    GeoLite2: { cc: " ca ", lat: 47, lon: -72 },
+    IPinfo: { cc: "CA" },
+    AbuseIPDB: { cc: "ZZ" },
+    VirusTotal: { cc: "junk" },
+  };
+  assert.equal(countryConflict({ observations }), undefined);
+  assert.equal(
+    countryConflict({ observations: { AbuseIPDB: { cc: "AU" } } }),
+    undefined,
+  );
+  observations.AbuseIPDB.cc = "AU";
+  const conflict = countryConflict({ observations });
+  assert.deepEqual(
+    conflict.map((c) => [c.provider, c.code]),
+    [
+      ["GeoLite2", "CA"],
+      ["IPinfo", "CA"],
+      ["AbuseIPDB", "AU"],
+    ],
+  );
+  const review = Object.fromEntries(
+    Object.entries(observations).map(([k, evidence]) => [k, { evidence }]),
+  );
+  const b = { ip: "192.0.2.20", eligible: true, banned: 100, review };
+  const { rows } = replayHistory([], [b]);
+  assert.equal(rows.length, 1);
+  assert.deepEqual(countryConflict(rows[0]), conflict);
+  assert.deepEqual([rows[0].lat, rows[0].lon, rows[0].time], [47, -72, 100]);
+  assert.equal(rows[0].score, undefined);
+});
 test("local-day briefing excludes previous events, reviewed and trusted alerts", () => {
   const now = +new Date(2025, 4, 12, 15),
     midnight = +new Date(2025, 4, 12);

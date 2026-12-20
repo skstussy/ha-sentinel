@@ -15,9 +15,9 @@ import {
   deviceEvidence,
   groupSources,
   prefix,
-  reputation,
 } from "./insights.mjs";
-import { num, Flag } from "./ui";
+import { Clues, Verdicts, useRetained } from "./Centre";
+import { num, Flag, GeoConflict } from "./ui";
 import { confidence } from "../shared.mjs";
 
 const stamp = (t) =>
@@ -196,35 +196,11 @@ function DeviceCheck({ ip, at, events, cases }) {
   );
 }
 
-import { Clues } from "./Centre";
 function Profile({ ip, state, ban, open, go, api }) {
-  const [loaded, set] = useState(null),
-    [cap, more] = useState(5);
-  const newest = state.all.find((e) => e.ip === ip);
   const [anchor, focus] = useState("auto");
-  useEffect(() => {
-    let active = true;
-    Promise.all([
-      api("source?ip=" + encodeURIComponent(ip)),
-      api("reputation?ip=" + encodeURIComponent(ip)),
-    ])
-      .then(([rows, history]) => {
-        if (active) set({ rows, history });
-      })
-      .catch(() => {
-        if (active) set({ failed: true });
-      });
-    return () => {
-      active = false;
-    };
-  }, [ip, newest?.id, newest?.checkedAt, ban?.at, state.all]);
-  const rows = loaded?.rows || state.all.filter((e) => e.ip === ip);
+  const { rows, series, loading, failed } = useRetained(ip, state, ban, api);
   const head = rows[0];
   const facts = { ...head, ...ban };
-  const series = useMemo(
-    () => reputation(rows, ban, loaded?.history),
-    [rows, ban, loaded],
-  );
   const reference =
     anchor === "event" ? head?.time : ban ? ban.time : head?.time;
   const obs = ban
@@ -256,8 +232,8 @@ function Profile({ ip, state, ban, open, go, api }) {
           .filter(Boolean)
           .join(" · ")}
       </p>
-      {!loaded && <small>Loading retained history…</small>}
-      {loaded?.failed && (
+      {loading && <small>Loading retained history…</small>}
+      {failed && (
         <p role="alert">
           Some history could not be loaded. Showing dashboard evidence only.
         </p>
@@ -273,6 +249,8 @@ function Profile({ ip, state, ban, open, go, api }) {
           HA ban<b>{ban ? stamp(ban.time) : "None reviewed"}</b>
         </span>
       </div>
+      <GeoConflict detail record={ban} context="Ban review" />
+      <GeoConflict detail record={head} context="Latest event" />
       <Clues {...{ state, ip, rows, ban }} />
       <div className="opsLinks">
         <button className="btn" onClick={() => go(13, { sourceIp: ip })}>
@@ -337,32 +315,7 @@ function Profile({ ip, state, ban, open, go, api }) {
         <History />
         Reputation history
       </h3>
-      {!series.length && (
-        <p>No retained provider verdicts. Opening this view uses no quota.</p>
-      )}
-      {series.slice(0, cap).map((s) => (
-        <div className="evidenceLine" key={s.at + s.name}>
-          <b>{s.name}</b>
-          <span>
-            {s.label}
-            {s.reports != null && " · " + s.reports + " reports"}
-            {Number.isFinite(s.score) && (
-              <meter
-                min="0"
-                max="100"
-                value={s.score}
-                aria-label="Abuse confidence"
-              />
-            )}
-          </span>
-          <time>{stamp(s.at)}</time>
-        </div>
-      ))}
-      {series.length > cap && (
-        <button className="link" onClick={() => more(cap + 20)}>
-          Older checks
-        </button>
-      )}
+      <Verdicts series={series} />
       {ban && head && (
         <label className="matchRef">
           Compare device against{" "}
@@ -447,7 +400,7 @@ export function Workspace({ state, open, go, api, initial, masked }) {
           >
             <Flag cc={e.cc} />
             <span>
-              <code>{e.ip}</code>
+              <code>{e.ip}</code> <GeoConflict record={e} />
               <small>
                 {e.ban ? "HA ban · " : ""}
                 {e.count} attempts {e.asn && " · AS" + e.asn}

@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo } from "react";
 import ipaddr from "ipaddr.js";
-import { banRecords, prefix } from "./insights.mjs";
-import { day } from "../shared.mjs";
+import { GeoConflict } from "./ui";
+import { banRecords, prefix, reputation } from "./insights.mjs";
+import { countryConflict, day } from "../shared.mjs";
 import { FolderSearch, ShieldCheck, Download } from "lucide-react";
 const stamp = (t) => (t ? new Date(t).toLocaleString() : "Unknown");
 export function indicators(e) {
@@ -293,18 +294,88 @@ function pdf(file) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
+// Read local evidence only. A failed history request must not hide a saved ban or disable case notes.
+export function useRetained(ip, state, ban, api, initial) {
+  const [loaded, set] = useState(null);
+  const fallback = useMemo(
+    () => state.all.filter((e) => e.ip === ip),
+    [ip, state.all],
+  );
+  useEffect(() => {
+    let active = true;
+    const key = "?ip=" + encodeURIComponent(ip);
+    Promise.allSettled([api("source" + key), api("reputation" + key)]).then(
+      ([events, history]) => {
+        if (active)
+          set({
+            rows: events.value,
+            history: history.value,
+            failed:
+              events.status === "rejected" || history.status === "rejected",
+          });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [ip, state.all]);
+  const rows = loaded?.rows || fallback;
+  const series = useMemo(
+    () => reputation(rows, ban, loaded?.history, initial),
+    [rows, ban, loaded, initial],
+  );
+  return { rows, series, loading: !loaded, failed: loaded?.failed };
+}
+export function Verdicts({ series }) {
+  const [cap, more] = useState(5);
+  return (
+    <>
+      {!series.length && (
+        <p>No retained provider verdicts. Opening this view uses no quota.</p>
+      )}
+      {series.slice(0, cap).map((s) => (
+        <div className="evidenceLine" key={s.at + s.name}>
+          <b>{s.name}</b>
+          <span>
+            {s.label}
+            {s.reports != null &&
+              (s.label ? " · " : "") +
+                s.reports +
+                (s.reports === 1 ? " report" : " reports")}
+            {Number.isFinite(s.score) && (
+              <meter
+                min="0"
+                max="100"
+                value={s.score}
+                aria-label="Abuse confidence"
+              />
+            )}
+          </span>
+          <time>{stamp(s.at)}</time>
+        </div>
+      ))}
+      {series.length > cap && (
+        <button className="link" onClick={() => more(cap + 20)}>
+          Older checks
+        </button>
+      )}
+    </>
+  );
+}
 function Dossier({ ip, state, action, api, go, select }) {
   const [file, load] = useState(null),
     [error, fail] = useState(""),
     [busy, wait] = useState(false);
-  const [history, setHistory] = useState([]),
-    [reload, refresh] = useState(0);
-  const rows = useMemo(
-      () => state.all.filter((e) => e.ip === ip),
-      [state.all, ip],
-    ),
-    bans = useMemo(() => banRecords(state.bans), [state.bans]),
+  const [reload, refresh] = useState(0);
+  const bans = useMemo(() => banRecords(state.bans), [state.bans]),
     ban = bans.find((e) => e.ip === ip);
+  const { rows, series, loading, failed } = useRetained(
+    ip,
+    state,
+    ban,
+    api,
+    file?.initial,
+  );
   const facts = { ...ban, ...rows[0] },
     related = useMemo(() => {
       const range = prefix(ip),
@@ -320,12 +391,9 @@ function Dossier({ ip, state, action, api, go, select }) {
   useEffect(() => {
     let dead = false;
     const key = "?ip=" + encodeURIComponent(ip);
-    Promise.all([api("file" + key), api("reputation" + key)])
-      .then(([f, h]) => {
-        if (!dead) {
-          load(f);
-          setHistory(h);
-        }
+    api("file" + key)
+      .then((f) => {
+        if (!dead) load(f);
       })
       .catch(() => {
         if (!dead) fail("Unable to load retained evidence.");
@@ -381,6 +449,32 @@ function Dossier({ ip, state, action, api, go, select }) {
           {facts.asn ? "· AS" + facts.asn : ""}
         </span>
       </div>
+      <GeoConflict detail record={ban} context="Ban review" />
+      <GeoConflict detail record={rows[0]} context="Latest event" />
+      {failed && (
+        <p role="alert">
+          Some local history could not be loaded. Counts may be incomplete.
+        </p>
+      )}
+      <details className="verdicts">
+        <summary>
+          Reputation timeline ·{" "}
+          {loading
+            ? "Loading…"
+            : series.length + (series.length === 1 ? " check" : " checks")}
+        </summary>
+        {!loading && (
+          <>
+            {!!series.length && (
+              <small>
+                Saved checks, newest first. Times refer to provider checks, not
+                login attempts.
+              </small>
+            )}
+            <Verdicts series={series} />
+          </>
+        )}
+      </details>
       <Clues {...{ state, ip, rows, ban }} />
       {ban && (
         <button className="btn" onClick={() => go(5, { review: ip })}>
@@ -438,6 +532,16 @@ function Dossier({ ip, state, action, api, go, select }) {
       {file?.initial && (
         <details>
           <summary>Original evidence</summary>
+          <GeoConflict
+            detail
+            record={file.initial}
+            context="Original ban review"
+          />
+          <GeoConflict
+            detail
+            record={file.initial.event}
+            context="Original event"
+          />
           <pre>{JSON.stringify(file.initial, null, 2)}</pre>
         </details>
       )}
@@ -471,18 +575,6 @@ function Dossier({ ip, state, action, api, go, select }) {
         ))}
       </details>
       <details>
-        <summary>Reputation timeline · {history.length} checks</summary>
-        {history.map((x, i) => (
-          <p key={i}>
-            {stamp(x.at)} · {x.provider} ·{" "}
-            {Object.entries(x)
-              .filter(([k]) => !["provider", "at"].includes(k))
-              .map(([k, v]) => k + " " + v)
-              .join(" · ")}
-          </p>
-        ))}
-      </details>
-      <details>
         <summary>Events and recent actions</summary>
         {rows.slice(0, 50).map((e) => (
           <p key={e.id}>
@@ -511,22 +603,38 @@ export function Centre({ state, initial, action, api, go, masked }) {
     () => new Map(state.files?.map((f) => [f.ip, f.stage])),
     [state.files],
   );
-  const choices = useMemo(
-    () => [
-      ...new Set([
-        ...(state.files || []).map((f) => f.ip),
-        ...banRecords(state.bans).map((e) => e.ip),
-        ...state.all.map((e) => e.ip),
-      ]),
-    ],
-    [state.files, state.bans, state.all],
-  );
+  const [onlyConflicts, filterConflicts] = useState(false);
+  const { choices, conflicts } = useMemo(() => {
+    const bans = banRecords(state.bans);
+    const choices = [
+      ...new Set(
+        [...(state.files || []), ...bans, ...state.all].map((e) => e.ip),
+      ),
+    ];
+    const conflicts = new Map(),
+      seen = new Set();
+    for (const e of state.all) {
+      if (seen.has(e.ip)) continue;
+      seen.add(e.ip);
+      if (countryConflict(e)) conflicts.set(e.ip, e);
+    }
+    for (const e of bans) if (countryConflict(e)) conflicts.set(e.ip, e);
+    return { choices, conflicts };
+  }, [state.files, state.bans, state.all]);
   if (masked)
     return (
       <section className="card opsCard">
         Turn off privacy masking to inspect local case files.
       </section>
     );
+  const matches = choices.filter(
+    (a) =>
+      (!onlyConflicts || conflicts.has(a)) &&
+      (a + " " + (byIP.get(a) || "Unfiled"))
+        .toLowerCase()
+        .includes(search.toLowerCase()),
+  );
+  // Keep an open draft mounted when the source list is filtered.
   const ip = selected || choices[0];
   return (
     <div className="caseGrid">
@@ -540,27 +648,34 @@ export function Centre({ state, initial, action, api, go, masked }) {
             value={search}
             onChange={(e) => set(e.target.value)}
           />
+          {(conflicts.size > 0 || onlyConflicts) && (
+            <button
+              className="btn"
+              aria-pressed={onlyConflicts}
+              onClick={() => filterConflicts(!onlyConflicts)}
+            >
+              Country conflicts · {conflicts.size}
+            </button>
+          )}
           <div className="caseList">
-            {choices
-              .filter((a) =>
-                (a + " " + (byIP.get(a) || "Unfiled"))
-                  .toLowerCase()
-                  .includes(search.toLowerCase()),
-              )
-              .slice(0, 200)
-              .map((a) => (
-                <button
-                  className="row2"
-                  key={a}
-                  aria-pressed={a === ip}
-                  onClick={() => select(a)}
-                >
-                  {a}
-                  <small>{byIP.get(a) || "Unfiled"}</small>
-                </button>
-              ))}
+            {matches.slice(0, 200).map((a) => (
+              <button
+                className="row2"
+                key={a}
+                aria-pressed={a === ip}
+                onClick={() => select(a)}
+              >
+                {a}
+                <GeoConflict record={conflicts.get(a)} />
+                <small>{byIP.get(a) || "Unfiled"}</small>
+              </button>
+            ))}
           </div>
-          <small>Showing up to 200 matching sources.</small>
+          <small>
+            {matches.length
+              ? "Showing up to 200 matching sources."
+              : "No matching sources."}
+          </small>
         </section>
         <Registry key={ip} {...{ state, action, address: ip }} />
       </div>

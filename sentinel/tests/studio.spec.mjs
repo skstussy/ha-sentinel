@@ -15,13 +15,11 @@ test("case history, device label, attachment, redacted PDF and privacy", async (
   const first = await p.locator(".caseGrid article h2").innerText();
   await p.getByLabel("Case status").selectOption("Investigating");
   await p.getByLabel("Investigation note").fill("Confidential sample");
-  await p
-    .getByLabel("Attach plain text")
-    .setInputFiles({
-      name: "sample.txt",
-      mimeType: "text/plain",
-      buffer: Buffer.from("local attachment sample"),
-    });
+  await p.getByLabel("Attach plain text").setInputFiles({
+    name: "sample.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("local attachment sample"),
+  });
   await p.getByText("Save case").click();
   await expect(p.locator(".caseGrid article")).toContainText(
     "Confidential sample",
@@ -143,8 +141,8 @@ test("installed versions are honest about missing, stale or mismatched signals",
   await expect(p.getByText("Snapshots disabled")).toBeVisible();
   for (const [version, age, expected] of [
     ["1.9.0", 0, "Version mismatch"],
-    ["2.0.0", 180000, "No recent version signal"],
-    ["2.0.0", 0, "Versions match"],
+    ["2.0.1", 180000, "No recent version signal"],
+    ["2.0.1", 0, "Versions match"],
   ]) {
     await p.route("**/api/state?*", async (route) => {
       const response = await route.fetch(),

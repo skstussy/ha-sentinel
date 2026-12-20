@@ -15,6 +15,7 @@ from homeassistant.helpers.update_coordinator import (
 )
 
 DOMAIN = "ha_sentinel"
+VERSION = "2.0.1"
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = ["sensor", "binary_sensor"]
 
@@ -30,7 +31,7 @@ async def async_setup(hass, config):
             )
         ]
     )
-    add_extra_js_url(hass, "/ha-sentinel-assets/cards.js?v=2.0.0")
+    add_extra_js_url(hass, f"/ha-sentinel-assets/cards.js?v={VERSION}")
     return True
 
 
@@ -75,7 +76,7 @@ async def async_setup_entry(hass, entry):
             ]
         seen = monotonic()
         c.async_set_updated_data(clean)
-        hass.bus.async_fire("ha_sentinel_version", {"version": "2.0.0"})
+        hass.bus.async_fire("ha_sentinel_version", {"version": VERSION})
 
     @callback
     def expire(now):

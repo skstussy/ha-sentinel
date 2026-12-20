@@ -377,7 +377,7 @@ test("historical replay, pause, seek, dates and mobile layout", async ({
   await p.getByRole("button", { name: "Event map", exact: true }).click();
   await expect(p.getByLabel("Historical playback")).toBeVisible();
 });
-async function loadReviews(p, count = 12) {
+async function loadReviews(p, count = 12, amend = () => {}) {
   // Synthetic saved reviews isolate the dashboard from live HA and external services.
   const items = Array.from({ length: count }, (_, i) => ({
     ip: "192.0.2." + (i + 1),
@@ -396,6 +396,7 @@ async function loadReviews(p, count = 12) {
       },
     },
   }));
+  amend(items);
   await p.route("**/api/state?*", async (route) => {
     const response = await route.fetch();
     const state = await response.json();
@@ -411,6 +412,133 @@ async function loadReviews(p, count = 12) {
   await expect(p.locator(".commandMap")).toContainText("Reviewed HA bans");
   return items.map((item) => item.ip).reverse();
 }
+test("cached reviews populate both timelines and expose geography without provider actions", async ({
+  page: p,
+}) => {
+  const at = Date.UTC(2025, 3, 10);
+  const actions = [];
+  p.on("request", (r) => {
+    if (r.url().includes("/api/action")) actions.push(r.method());
+  });
+  await p.route("**/api/reputation?*", (route) => route.fulfill({ json: [] }));
+  await p.route("**/api/source?*", (route) => route.fulfill({ json: [] }));
+  await p.route("**/api/file?*", (route) => route.fulfill({ json: {} }));
+  const ips = await loadReviews(p, 12, (items) =>
+    items.forEach((b, i) => {
+      b.review.AbuseIPDB = {
+        status: "Cached",
+        checked: at + 10000,
+        evidence: { at, cc: i % 5 === 0 ? "CA" : "FR", reports: i, abuse: 0 },
+      };
+    }),
+  );
+  await p.getByRole("button", { name: "Show all 12" }).click();
+  const list = p.locator("#command-review-rows");
+  await expect(list.locator(".geoBadge")).toHaveCount(3);
+  await p.getByTitle("Screenshot privacy").click();
+  await expect(list.locator(".geoBadge")).toHaveCount(0);
+  await p.getByTitle("Screenshot privacy").click();
+  await list.getByText(ips.at(-1) + " ·").click();
+  const dialog = p.getByRole("dialog", { name: "Source inspection" });
+  await expect(dialog.locator(".geoNotice")).toContainText(
+    "GeoLite2 · France (FR) / AbuseIPDB · Canada (CA)",
+  );
+  await dialog.getByText("Open case file").click();
+  const cases = p.locator(".caseList button");
+  await expect(cases).toHaveCount(12);
+  await p.getByRole("button", { name: "Country conflicts · 3" }).click();
+  await expect(cases).toHaveCount(3);
+  await p.getByRole("button", { name: "Country conflicts · 3" }).click();
+  const timeline = p.locator(".verdicts");
+  await timeline
+    .getByText("Reputation timeline · 1 check", { exact: true })
+    .click();
+  for (const ip of ips) {
+    await cases
+      .filter({
+        hasText: new RegExp("^" + ip.replaceAll(".", "\\.") + "(?![0-9])"),
+      })
+      .click();
+    await expect(p.locator(".caseGrid article h2")).toHaveText(ip);
+    await expect(timeline.locator("summary")).toHaveText(
+      "Reputation timeline · 1 check",
+    );
+  }
+  await timeline.locator("summary").click();
+  await expect(timeline.locator(".evidenceLine")).toHaveCount(1);
+  await expect(timeline).toContainText("0% abuse confidence · 0 reports");
+  await p.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await p.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+  ).toBeLessThanOrEqual(1);
+  await p.getByText("Open IP workspace", { exact: true }).click();
+  await expect(p.locator(".sourceProfile .geoNotice")).toContainText(
+    "Country conflict",
+  );
+  await expect(p.locator(".sourceProfile")).toContainText(
+    "0% abuse confidence · 0 reports",
+  );
+  await p.setViewportSize({ width: 1400, height: 900 });
+  await p.locator("nav").getByText("Overview").click();
+  await p.getByTitle("Expand map").click();
+  await p
+    .getByRole("button", { name: "Historical replay", exact: true })
+    .click();
+  const slider = p.getByLabel("Replay position");
+  await expect(slider).toHaveAttribute("max", "12");
+  await p.getByText("Explore & compare").click();
+  await p
+    .getByLabel("Replay geography")
+    .selectOption({ label: "Country conflict" });
+  await expect(slider).toHaveAttribute("max", "3");
+  await expect(p.locator(".replay .geoNotice")).toContainText("Canada (CA)");
+  await p.getByTitle("Screenshot privacy").click();
+  await expect(p.locator(".replay .geoNotice")).toHaveCount(0);
+  await p.getByText("All history", { exact: true }).click();
+  await expect(slider).toHaveAttribute("max", "12");
+  expect(actions).toEqual([]);
+});
+test("history errors preserve saved evidence, case notes and source filters", async ({
+  page: p,
+}) => {
+  const at = Date.UTC(2025, 3, 10);
+  await p.route("**/api/reputation?*", (route) =>
+    route.fulfill({ status: 503, json: { error: "Unavailable" } }),
+  );
+  await p.route("**/api/source?*", (route) => route.fulfill({ json: [] }));
+  await p.route("**/api/file?*", (route) =>
+    route.fulfill({
+      json: {
+        initial: { event: { observations: { Tor: { at, tor: false } } } },
+      },
+    }),
+  );
+  await loadReviews(p, 2, (items) => {
+    items[0].review.AbuseIPDB = {
+      checked: at,
+      evidence: { abuse: 5, reports: 1, cc: "FR" },
+    };
+    items[1].review.IPinfo = { checked: at, evidence: { cc: "AU" } };
+  });
+  await p.getByTitle("Investigation Centre", { exact: true }).click();
+  await p.locator(".caseList").getByText("192.0.2.1", { exact: false }).click();
+  const article = p.locator(".caseGrid article");
+  await expect(article.getByRole("alert")).toContainText(
+    "Counts may be incomplete",
+  );
+  await article
+    .getByText("Reputation timeline · 2 checks", { exact: true })
+    .click();
+  await expect(article.locator(".verdicts")).toContainText(
+    "5% abuse confidence · 1 report",
+  );
+  await expect(article.locator(".verdicts")).toContainText("No Tor signal");
+  const note = p.getByLabel("Investigation note");
+  await note.fill("Draft decision");
+  await p.getByRole("button", { name: "Country conflicts · 1" }).click();
+  await expect(p.locator(".caseList button")).toHaveCount(1);
+  await expect(note).toHaveValue("Draft decision");
+});
 test("recent ban reviews expand by ban time, mask and open the oldest IP", async ({
   page: p,
 }) => {

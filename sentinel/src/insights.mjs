@@ -185,43 +185,55 @@ export function deviceEvidence(events, ip, at, reference, when) {
       at != null && Number.isFinite(when) ? Math.abs(when - at) / 60000 : null,
   };
 }
-export function reputation(rows, ban, history = []) {
+export function reputation(rows, ban, history = [], initial) {
   const byTime = new Map();
-  function add(fallback, obs) {
-    for (const [name, d] of Object.entries(obs || {})) {
-      if (!d) continue;
-      const at = d.at ?? fallback;
-      if (!Number.isFinite(at)) continue;
-      const label =
-        d.abuse != null
-          ? d.abuse + "% abuse confidence"
-          : d.malicious != null
-            ? d.malicious + " malicious detections"
-            : d.noise != null
-              ? d.noise
-                ? "Scanner observed"
-                : "No scanner signal"
-              : d.tor != null
-                ? d.tor
-                  ? "Tor exit"
-                  : "No Tor signal"
-                : null;
-      if (label)
-        byTime.set(name + "-" + at, {
-          name,
-          at,
-          label,
-          score: d.abuse,
-          reports: d.reports,
-        });
-    }
+  function add(name, data, fallback) {
+    if (!name || !data) return;
+    const at = data.at ?? fallback;
+    if (!Number.isSafeInteger(at) || at <= 0 || at > 8640000000000000) return;
+    const key = name + "-" + at;
+    const row = byTime.get(key) || { name, at };
+    for (const field of ["abuse", "reports", "malicious"])
+      if (Number.isFinite(data[field]) && data[field] >= 0)
+        row[field] = data[field];
+    for (const field of ["noise", "tor"])
+      if (typeof data[field] === "boolean") row[field] = data[field];
+    byTime.set(key, row);
   }
-  for (const r of history) add(r.at, { [r.provider]: r });
-  for (const e of rows) {
-    if (e.source === "Simulation") add(e.time, { Simulation: e });
-    else add(e.checkedAt, e.observations);
+  function event(e) {
+    if (e.source === "Simulation") add("Simulation", e, e.time);
+    else
+      for (const [name, obs] of Object.entries(e.observations || {}))
+        add(name, obs, e.checkedAt);
   }
-  for (const [name, r] of Object.entries(ban?.review || {}))
-    add(r.checked, { [name]: r.evidence });
-  return [...byTime.values()].sort((a, b) => b.at - a.at);
+  function review(entries) {
+    for (const [name, r] of Object.entries(entries || {}))
+      add(name, r?.evidence, r?.checked);
+  }
+  // The same cached observation may survive in several places after an upgrade.
+  if (initial?.event) event(initial.event);
+  review(initial?.review);
+  for (const e of rows) event(e);
+  review(ban?.review);
+  for (const r of history) add(r.provider, r);
+  const series = [];
+  for (const {
+    name,
+    at,
+    abuse,
+    malicious,
+    reports,
+    tor,
+    noise,
+  } of byTime.values()) {
+    const labels = [];
+    if (abuse != null) labels.push(abuse + "% abuse confidence");
+    if (malicious != null) labels.push(malicious + " malicious detections");
+    if (noise != null)
+      labels.push(noise ? "Scanner observed" : "No scanner signal");
+    if (tor != null) labels.push(tor ? "Tor exit" : "No Tor signal");
+    if (!labels.length && reports == null) continue;
+    series.push({ name, at, label: labels.join(" · "), score: abuse, reports });
+  }
+  return series.sort((a, b) => b.at - a.at || a.name.localeCompare(b.name));
 }

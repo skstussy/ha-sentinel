@@ -13,12 +13,37 @@ import {
   ScanLine,
   ChevronDown,
 } from "lucide-react";
-import { day, colors, severity, levels } from "../shared.mjs";
+import { countryConflict, day, colors, severity, levels } from "../shared.mjs";
 const flags = import.meta.glob("../node_modules/flag-icons/flags/4x3/*.svg", {
   eager: true,
   query: "?url",
   import: "default",
 });
+export function GeoConflict({ record, detail, context }) {
+  const sources = countryConflict(record);
+  if (!sources) return null;
+  const explanation = sources
+    .map((s) => s.provider + " · " + s.country + " (" + s.code + ")")
+    .join(" / ");
+  const badge = (
+    <span className="geoBadge" title={explanation}>
+      <Globe aria-hidden="true" />
+      Country conflict
+    </span>
+  );
+  if (!detail) return badge;
+  return (
+    <div className="geoNotice">
+      {badge} {context && <strong>{context}</strong>}
+      <div>{explanation}</div>
+      <small>
+        Providers estimate network locations. This difference alone cannot
+        identify a device or establish risk.
+      </small>
+    </div>
+  );
+}
+
 export function Flag({ cc }) {
   return cc ? (
     <img

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { severity, located } from "../shared.mjs";
+import { countryConflict, severity, located } from "../shared.mjs";
 import { miniMap } from "./Map";
 export function dayKey(ms) {
   let d = new Date(ms);
@@ -8,6 +8,8 @@ export function dayKey(ms) {
     .slice(0, 10);
 }
 export function dimension(e, k) {
+  if (k === "geography")
+    return countryConflict(e) ? "Country conflict" : "No known conflict";
   if (k === "country") return e.country || "Unknown";
   if (k === "network") return e.asn ? "AS" + e.asn : "Unknown";
   if (k === "provider") return e.org || e.isp || "Unknown";
@@ -170,7 +172,7 @@ export function Explorer({
   });
   const choices = useMemo(
     () =>
-      ["country", "network", "provider", "risk"].map((k) => [
+      ["country", "geography", "network", "provider", "risk"].map((k) => [
         k,
         [...new Set(rows.map((e) => dimension(e, k)))].sort(),
       ]),
@@ -197,6 +199,7 @@ export function Explorer({
               <label key={key}>
                 {
                   {
+                    geography: "Country evidence",
                     network: "ASN",
                     provider: "Network provider",
                     country: "Country",

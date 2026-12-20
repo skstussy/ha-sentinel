@@ -1,3 +1,11 @@
+# 2.0.1
+
+- Fixed empty reputation timelines for previously investigated bans. Case files combine saved reviews, retained events, original case evidence and stored checks. A cached result counts once per provider and observation time, including zero scores.
+- Added **Country conflict** indicators and provider comparisons to Command Center, Investigation Centre, IP Intelligence, ban reviews and historical replay. Filter cases or replay records to find disagreements.
+- Opening these views uses existing local evidence. No reimport, provider refresh or new permissions are needed. Map positions, scores and failure counts stay unchanged.
+
+Back up Sentinel, update the app under **Settings → Apps**, then update the companion in HACS and restart Home Assistant. Check both versions in **System Health** after the next snapshot.
+
 # 2.0.0
 
 - Expand **Recent ban reviews** to see every dated, reviewed source. Inspect a source beside the map, filter by country, compare time windows and save a Command Center layout for each screen.

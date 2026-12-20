@@ -23,10 +23,12 @@ All screenshots use isolated simulated data. [Mobile](docs/mobile.png) · [Inter
 
 ![Midnight Sentinel with a local map and simulated alerts](docs/midnight.png)
 
-## Upgrading to 2.0
+## Upgrading to 2.0.1
 
 Back up Sentinel first. In Home Assistant, update **HA Sentinel** under **Settings → Apps** and update the companion separately in HACS. Restart Home Assistant after the HACS change. Open **System Health** in Sentinel to check both versions. Companion snapshots must be enabled for the version check. An older companion or a stale signal displays as unconfirmed.
 
+- **Reputation timeline** now includes checks saved with older ban reviews. Opening a case reads local evidence and uses no provider quota. No reimport is needed.
+- **Country conflict** shows when providers recorded different countries for the same review or event. In **Investigation Centre**, select **Country conflicts** to narrow the list. In historical replay, choose **Explore & compare → Country evidence → Country conflict**.
 - **Investigation Centre** keeps the original evidence, decision history and notes for each source. Add known devices, network labels or IP and ASN watches. A device match never unblocks or trusts a source.
 - **Attack Map → Historical replay → Explore & compare** compares periods, filters the calendar and saves annotated replay positions on the current device.
 - **Notifications** offers a generic delivery test, mobile address masking, grouped alerts and optional first-seen and reputation alerts. External checks require explicit provider setup. [Privacy and operating details](sentinel/DOCS.md#investigation-centre)

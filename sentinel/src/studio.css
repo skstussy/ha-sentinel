@@ -353,3 +353,52 @@ html[data-calm="true"]
     transition: none !important;
   }
 }
+
+.geoBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 6px;
+  padding: 3px 7px;
+  color: #ffc069;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.35;
+  background: color-mix(in srgb, #ee981b 14%, transparent);
+  vertical-align: middle;
+}
+[data-tone="light"] .geoBadge {
+  color: #854200;
+}
+.geoBadge svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.geoNotice {
+  margin: 8px 0;
+  border-inline-start: 3px solid #dd9221;
+  border-radius: 4px;
+  padding: 8px 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  background: color-mix(in srgb, #ee981b 6%, transparent);
+}
+.geoNotice > div {
+  margin: 5px 0 2px;
+}
+.geoNotice small,
+.verdicts > small {
+  color: var(--subtle);
+}
+.verdicts summary {
+  margin-bottom: 6px;
+}
+.verdicts .evidenceLine {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+}
+.verdicts time {
+  grid-column: 1/-1;
+  color: var(--subtle);
+}

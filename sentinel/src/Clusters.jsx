@@ -1,3 +1,4 @@
+import { GeoConflict } from "./ui";
 import React, { useEffect, useRef, useState } from "react";
 import {
   X,
@@ -165,6 +166,7 @@ export function ClusterPanel({
                       : attempts === 1
                         ? "View event"
                         : "Latest of " + attempts + " attempts"}
+                    {!masked && <GeoConflict record={r} />}
                     <time dateTime={new Date(r.time).toISOString()}>
                       {localTime(r.time)}
                     </time>

@@ -46,6 +46,7 @@ import {
   Timeline,
   Ranking,
   Flag,
+  GeoConflict,
   Badge,
   Empty,
   Select,
@@ -1511,6 +1512,7 @@ function Investigation({
                 : "Insufficient evidence to classify"}
           </p>
         )}
+        {!masked && <GeoConflict detail record={e} />}
         <Evidence {...{ e, demo, action, config }} />
         <h3>Investigation notes</h3>
         {e.notes?.map((x, i) => (

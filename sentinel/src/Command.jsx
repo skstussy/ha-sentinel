@@ -21,7 +21,7 @@ import { Layout, Inspector, Ranking, Feed, Radar, Trends } from "./Studio";
 import { World } from "./Map";
 import { NetworkGroups } from "./Workspace";
 import { daily, banRecords, timeBins, bookmarkKeys } from "./insights.mjs";
-import { Badge, num, ago, Flag } from "./ui";
+import { GeoConflict, Badge, num, ago, Flag } from "./ui";
 import { day, replayHistory } from "../shared.mjs";
 
 const compactRows = 7;
@@ -338,7 +338,8 @@ export function Command({
           <button disabled={masked} key={e.id} onClick={() => investigate(e)}>
             <Flag cc={e.cc} />
             <span>
-              <b>{e.country || "Unknown location"}</b>
+              <b>{e.country || "Unknown location"}</b>{" "}
+              {!masked && <GeoConflict record={e} />}
               <small>
                 {masked ? (e.ban ? "HA ban" : e.method) : e.ip} ·{" "}
                 {ago(e.time, now)}

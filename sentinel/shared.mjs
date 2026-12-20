@@ -41,6 +41,35 @@ export const located = (e) =>
   Math.abs(e.lat) <= 90 &&
   Math.abs(e.lon) <= 180;
 
+const countryNames = new Intl.DisplayNames("en", {
+  type: "region",
+  fallback: "none",
+});
+function countryCode(value) {
+  const code = typeof value === "string" && value.trim().toUpperCase();
+  return code &&
+    /^[A-Z]{2}$/.test(code) &&
+    !["ZZ", "EU", "UN", "XA", "XB"].includes(code) &&
+    countryNames.of(code)
+    ? code
+    : undefined;
+}
+
+// Compare provider observations within one record. Never mix different login attempts.
+export function countryConflict(record) {
+  if (record?.countryConflict) return record.countryConflict;
+  if (!record?.review && !record?.observations) return;
+  const sources = [];
+  for (const provider of providerNames) {
+    const data = record.review
+      ? record.review[provider]?.evidence
+      : record.observations[provider];
+    const code = countryCode(data?.cc);
+    if (code) sources.push({ provider, code, country: countryNames.of(code) });
+  }
+  if (sources.some((s) => s.code !== sources[0].code)) return sources;
+}
+
 // A ban is a separate observation. Never infer an attempt or use the lookup date as its time.
 export function replayHistory(events, items = []) {
   const countries = new Intl.DisplayNames("en", { type: "region" });
@@ -64,6 +93,7 @@ export function replayHistory(events, items = []) {
       geo?.cc || Object.values(review).find((r) => r.evidence?.cc)?.evidence.cc;
     rows.push({
       id: "ban-" + ip,
+      countryConflict: countryConflict({ review }),
       ban: true,
       ip,
       time: banned,
@@ -109,7 +139,7 @@ export function confidence(observations = {}) {
     cloud: "Hosting",
   })) {
     const values = rows
-      .map((row) => row[field])
+      .map((row) => (field === "cc" ? countryCode(row[field]) : row[field]))
       .filter((v) => v != null && v !== "")
       .map((v) => String(v).trim().toLowerCase());
     if (values.length < 2) continue;

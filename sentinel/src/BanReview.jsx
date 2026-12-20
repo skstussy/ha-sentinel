@@ -1,3 +1,4 @@
+import { GeoConflict } from "./ui";
 import React, { useState } from "react";
 import { ScanSearch } from "lucide-react";
 import { Mask } from "./Customize";
@@ -237,7 +238,8 @@ export function BanReview({
         <details key={ip} open={ip === initialIp || undefined}>
           <summary>
             <Mask>{ip}</Mask> · Banned{" "}
-            {banned == null ? "at an unknown time" : date(banned)}
+            {banned == null ? "at an unknown time" : date(banned)}{" "}
+            {!masked && <GeoConflict record={{ review }} />}
             <small>
               {!eligible
                 ? "Local or reserved · skipped"
@@ -250,6 +252,7 @@ export function BanReview({
           </summary>
           {review && !masked && (
             <>
+              <GeoConflict detail record={{ review }} />
               <Evidence review={review} />
               <button className="btn" onClick={() => go(4, { sourceIp: ip })}>
                 Compare device activity

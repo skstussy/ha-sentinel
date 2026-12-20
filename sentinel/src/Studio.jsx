@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { day } from "../shared.mjs";
 import { Clues, indicators } from "./Centre";
-import { ago } from "./ui";
+import { GeoConflict, ago } from "./ui";
 const widgets = [
   "Map",
   "Sources",
@@ -400,6 +400,7 @@ export function Inspector({ e, state, close, go, open }) {
             <span key={k}>{k}</span>
           ))}
         </div>
+        <GeoConflict detail record={e} />
         <Clues state={state} ip={e.ip} rows={rows} ban={e.ban ? e : null} />
         <button className="primary" onClick={() => go(4, { sourceIp: e.ip })}>
           Open IP workspace
