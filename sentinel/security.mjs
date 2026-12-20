@@ -1,7 +1,27 @@
 import ipaddr from "ipaddr.js";
 import { isIP } from "node:net";
 import { z } from "zod";
+import { quotaCaps, quotaDefaults } from "./shared.mjs";
 export const configSchema = z.strictObject({
+  quotas: z
+    .strictObject(
+      Object.fromEntries(
+        Object.entries(quotaCaps).map(([name, caps]) => [
+          name,
+          z
+            .strictObject(
+              Object.fromEntries(
+                Object.entries(caps).map(([period, max]) => [
+                  period,
+                  z.int().min(0).max(max),
+                ]),
+              ),
+            )
+            .default(quotaDefaults[name]),
+        ]),
+      ),
+    )
+    .default(quotaDefaults),
   companion: z.boolean().default(false),
   daily: z.boolean().default(false),
   weekly: z.boolean().default(false),

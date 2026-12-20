@@ -47,6 +47,10 @@ Start with **GeoLite2** to look up a public address locally. City gives an appro
 
 **Test without adding a failed login.** Open **IP Intelligence → Isolated test mode**, pick a scenario and run it. The simulation stays in the browser. To remove a previously recorded test from the totals, open its event and choose **Archive test**. Only documentation addresses are eligible. [Restore and retention details](sentinel/DOCS.md#exclude-a-test-from-monitoring)
 
+## Request limits
+
+Open **Settings → Request limits** in the Sentinel app, expand a provider, set its minute, 24-hour, 7-day and 31-day limits, and save. Use zero in any window to pause that provider. Budgets apply to background activity and manual lookups together. Counters and provider cooldowns survive restarts. Leave room for other tools that use the same account. [Default budgets and provider policies](sentinel/DOCS.md#provider-request-budgets)
+
 ## How to use it
 
 - Choose a period, select a map marker, inspect the underlying scores and review related events. Click the sliders above Overview to reorder, hide or resize widgets. The fullscreen button hides the sidebar. Use Ctrl/Cmd+K to search.

@@ -109,7 +109,26 @@ External lookups are off by default. In Settings enable only providers whose dis
 | RDAP | Uses IANA bootstrap data and HTTPS registry queries for network registration names. |
 | Reverse DNS | Asks the system-configured DNS resolver for the address's PTR record. |
 
-Only public unicast sources qualify. Remote queries disclose the source IP to the selected service except for the bulk list. No active remote probing or application telemetry is used. Successful lookups are held in a bounded memory cache for 24 hours, one hour for Tor. Requests are limited per minute to 4 for VirusTotal, 10 for AbuseIPDB and 20 for each other remote provider. Account-specific limits can be lower. Missing databases, rate limits, outages or unrecognized responses leave fields unavailable. Settings shows recent provider status. Events retain the intelligence available at ingestion. Disabling a provider stops new lookups and leaves retained records in place. Location is an approximate network origin. A provider tag is evidence from that provider, never proof of identity or wrongdoing.
+Only public unicast addresses qualify for lookups. Remote queries disclose the address to the selected service except for the bulk Tor list. No active remote probing or application telemetry is used. Remote results use a bounded memory cache for 24 hours or one hour for Tor. Local GeoLite2 searches use the active files. Disabling a provider stops new lookups and keeps retained evidence. Location describes an approximate network origin. A provider tag does not prove identity or wrongdoing.
+
+## Provider request budgets
+
+Under **Settings → Request limits**, choose each provider and save limits at or below the displayed ceilings. Use **Reset** and save to return to defaults. Resetting settings never erases usage. Any zero pauses new requests for that service. All enabled providers share the same controls for automatic events, investigations and forced refreshes. A manual refresh can bypass a cached result but cannot bypass a limit. Counters include failures. Cached reads and local GeoLite2 lookups make no new requests.
+
+| Service | Minute | 24 hours | 7 days | 31 days |
+| --- | ---: | ---: | ---: | ---: |
+| IPinfo | 10 | 100 | 500 | 1,000 |
+| AbuseIPDB | 10 | 1,000 | 7,000 | 31,000 |
+| VirusTotal | 4 | 500 | 3,500 | 15,500 |
+| GreyNoise | 1 | 5 | 30 | 120 |
+| Tor exit list | 1 | 24 | 168 | 744 |
+| RDAP | 5 | 500 | 3,500 | 15,500 |
+| Reverse DNS | 20 | 1,000 | 7,000 | 31,000 |
+| MaxMind updates | 4 | 8 | 40 | 160 |
+
+These are Sentinel defaults for one installation. Set lower values as appropriate for your plan and any usage from other applications. Check the [VirusTotal public API](https://docs.virustotal.com/reference/public-vs-premium-api), [AbuseIPDB check endpoint](https://docs.abuseipdb.com/api/v2), [GreyNoise Community API](https://docs.greynoise.io/docs/using-the-greynoise-community-api), [IPinfo plan](https://ipinfo.io/developers) and [MaxMind download policy](https://support.maxmind.com/knowledge-base/articles/download-and-update-maxmind-databases) before enabling them. Some services bill overages or restrict commercial use. GreyNoise shares usage with its web interface. RDAP counts the IANA bootstrap request and the registry query separately. MaxMind counts a file check or download with its storage redirect as one operation. A full City and ASN update needs four operations.
+
+Windows roll continuously. The first exhausted budget stops new requests, with no deferred burst. The status shows the next eligible time. Sentinel honors Retry-After dates or seconds, and exhausted quota headers with reset times. A 429 without a usable reset pauses the service for 24 hours, or seven days for GreyNoise. Only service names, request times and cooldowns are saved for rate accounting. Other clients' usage cannot be detected in advance.
 
 ## Detection, sensors and alerts
 

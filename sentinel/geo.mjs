@@ -1,3 +1,4 @@
+import { requestBudget } from "./limits.mjs";
 import { open as readMMDB } from "maxmind";
 import { extract } from "tar-stream";
 import { createGunzip } from "node:zlib";
@@ -68,7 +69,13 @@ async function checked(path, kind) {
   return { reader, built: +buildEpoch, mtime: info.mtimeMs, path };
 }
 
-export async function geoDatabases(env, opts, health, fetcher = fetch) {
+export async function geoDatabases(
+  env,
+  opts,
+  health,
+  fetcher = fetch,
+  budget = requestBudget(),
+) {
   const root = join(
     env.SUPERVISOR_TOKEN ? "/data" : env.DATA_DIR || "./data",
     "geolite",
@@ -124,6 +131,7 @@ export async function geoDatabases(env, opts, health, fetcher = fetch) {
       redirect: "manual",
       signal: AbortSignal.timeout(120000),
     };
+    budget.take("MaxMind");
     let res = await fetcher(url, {
       ...options,
       headers: {
@@ -131,6 +139,7 @@ export async function geoDatabases(env, opts, health, fetcher = fetch) {
           "Basic " + Buffer.from(account + ":" + key).toString("base64"),
       },
     });
+    budget.observe("MaxMind", res);
     if ([301, 302, 303, 307, 308].includes(res.status)) {
       await res.body?.cancel();
       const location = new URL(res.headers.get("location"));
@@ -142,6 +151,7 @@ export async function geoDatabases(env, opts, health, fetcher = fetch) {
         throw Error("Unexpected host");
       // Do not send account credentials to storage or follow further redirects.
       res = await fetcher(location.href, options);
+      budget.observe("MaxMind", res);
     }
     if (res.status !== 200) {
       await res.body?.cancel();
@@ -191,9 +201,12 @@ export async function geoDatabases(env, opts, health, fetcher = fetch) {
         try {
           health[kind + " update"] = await update(kind);
         } catch (e) {
-          health[kind + " update"] = /^HTTP \d{3}$/.test(e.message)
-            ? "Update failed · " + e.message
-            : "Update failed · Check network, disk and archive";
+          health[kind + " update"] =
+            e.message === "Rate limited"
+              ? "Rate limited"
+              : /^HTTP \d{3}$/.test(e.message)
+                ? "Update failed · " + e.message
+                : "Update failed · Check network, disk and archive";
         }
       }
       await reload();

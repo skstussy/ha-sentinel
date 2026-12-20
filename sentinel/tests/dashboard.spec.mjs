@@ -121,11 +121,21 @@ test("local IP investigation, diagnostics and private report", async ({
     await p.getByText("Sign in").click();
     await p.locator("nav").getByText("Settings").click();
     await expect(p.locator(".localData")).toContainText("GeoLite2 City");
+    const vt = p
+      .locator(".rateSettings summary")
+      .filter({ hasText: "VirusTotal" });
+    await vt.click();
+    const minute = p.getByLabel("VirusTotal per minute");
+    await expect(minute).toHaveAttribute("max", "4");
+    await minute.fill("2");
+    await p.getByLabel("VirusTotal per day").fill("0");
     await p.getByText("Check databases", { exact: true }).click();
     await expect(p.locator(".localData")).toContainText("Last database check");
     await p.getByRole("checkbox", { name: "GeoLite2", exact: true }).check();
     await p.getByText("Save changes", { exact: true }).click();
     await expect.poll(() => app.store.config.providers).toEqual(["GeoLite2"]);
+    await expect.poll(() => app.store.config.quotas.VirusTotal.minute).toBe(2);
+    await expect(vt).toContainText("Paused");
     await p.locator("nav").getByText("Overview").click();
     await p.locator(".feed .event").first().click();
     await p

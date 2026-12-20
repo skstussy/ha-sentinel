@@ -1,5 +1,6 @@
 import { quiet, due, snapshot } from "./operations.mjs";
 import { addressKind, parseLog, ip } from "./security.mjs";
+import { requestBudget } from "./limits.mjs";
 import { geoDatabases } from "./geo.mjs";
 import { intelligence } from "./intel.mjs";
 import { parse } from "yaml";
@@ -13,8 +14,17 @@ export async function connect(store, health, env, opts) {
   const banfile = addon ? "/homeassistant/ip_bans.yaml" : env.HA_BAN_FILE;
   const wsURL =
     base?.replace(/^http/, "ws") + (addon ? "/websocket" : "/api/websocket");
-  const geo = await geoDatabases(env, opts, health);
-  const intel = intelligence(env, opts, health, undefined, geo);
+  const budget = requestBudget(store.db, () => store.config.quotas);
+  const geo = await geoDatabases(env, opts, health, undefined, budget);
+  const intel = intelligence(
+    env,
+    opts,
+    health,
+    undefined,
+    geo,
+    undefined,
+    budget,
+  );
   let ws,
     retry,
     stopped = false,
@@ -266,6 +276,7 @@ export async function connect(store, health, env, opts) {
       if (store.config.expiryAlerts && addresses.length)
         route("Temporary block expired · " + addresses.slice(0, 8).join(", "));
     },
+    usage: budget.usage,
     async checkGeo() {
       await geo.check();
     },

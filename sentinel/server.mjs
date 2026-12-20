@@ -224,7 +224,11 @@ export async function makeApp(env = process.env, args = process.argv) {
       ]),
     ).toString("hex");
     if (req.query.rev === rev) return res.json({ now: Date.now(), rev });
-    res.json({ ...store.state(health, live?.native), rev });
+    res.json({
+      ...store.state(health, live?.native),
+      usage: live?.usage(),
+      rev,
+    });
   });
   app.get("/api/source", (req, res) =>
     res.json(store.source(ip(req.query.ip))),

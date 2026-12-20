@@ -1,4 +1,27 @@
 export const day = 86400000;
+// Conservative per-instance ceilings, with no paid-tier assumptions.
+export const quotaWindows = {
+  minute: 60000,
+  day,
+  week: 7 * day,
+  month: 31 * day,
+};
+export const quotaCaps = {
+  IPinfo: { minute: 20, day: 1000, week: 7000, month: 31000 },
+  AbuseIPDB: { minute: 10, day: 1000, week: 7000, month: 31000 },
+  VirusTotal: { minute: 4, day: 500, week: 3500, month: 15500 },
+  GreyNoise: { minute: 1, day: 7, week: 50, month: 200 },
+  Tor: { minute: 1, day: 24, week: 168, month: 744 },
+  RDAP: { minute: 5, day: 500, week: 3500, month: 15500 },
+  "Reverse DNS": { minute: 20, day: 1000, week: 7000, month: 31000 },
+  MaxMind: { minute: 4, day: 24, week: 168, month: 744 },
+};
+export const quotaDefaults = {
+  ...quotaCaps,
+  IPinfo: { minute: 10, day: 100, week: 500, month: 1000 },
+  GreyNoise: { minute: 1, day: 5, week: 30, month: 120 },
+  MaxMind: { minute: 4, day: 8, week: 40, month: 160 },
+};
 export const providerNames = [
   "GeoLite2",
   "IPinfo",

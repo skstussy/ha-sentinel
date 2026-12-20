@@ -1,5 +1,6 @@
 # 1.6.0
 
+- Configure per-service limits, see usage and respect server cooldowns across restarts.
 - Check GeoLite2 City and ASN files independently and opt into daily MaxMind updates.
 - Investigate retained public addresses and see provider diagnostics, conflicting evidence and location accuracy.
 - Generate local investigation reports with suggested checks and download a private JSON summary.

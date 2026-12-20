@@ -1,10 +1,103 @@
 import React, { useState } from "react";
 import { FlaskConical, ScanSearch, Database, Download } from "lucide-react";
 import { sample } from "../demo.mjs";
-import { investigationReport, providerNames } from "../shared.mjs";
+import {
+  investigationReport,
+  providerNames,
+  quotaCaps,
+  quotaDefaults,
+} from "../shared.mjs";
 import { Mask } from "./Customize";
 import { World } from "./Map";
 import { Flag, Badge } from "./ui";
+
+export function RateSettings({ limits, usage, change, demo }) {
+  const periods = {
+    minute: "Minute",
+    day: "24 hours",
+    week: "7 days",
+    month: "31 days",
+  };
+  return (
+    <section className="rateSettings">
+      <h3>Request limits</h3>
+      <p>
+        Each limit applies over a rolling window. The first limit reached pauses
+        requests. Set any limit to zero to pause that service. Use lower limits
+        if other apps share the account.
+      </p>
+      <p>
+        GeoLite2 lookups are offline. MaxMind covers update checks and
+        downloads. Saved changes apply to new requests and keep existing usage.
+      </p>
+      {Object.entries(quotaCaps).map(([name, caps]) => {
+        const info = usage?.[name],
+          current = limits[name];
+        return (
+          <details key={name}>
+            <summary>
+              {name} ·{" "}
+              {info?.disabled
+                ? "Paused"
+                : info?.until
+                  ? "Rate limited"
+                  : (info?.used.day || 0) +
+                    " / " +
+                    current.day +
+                    " in 24 hours"}
+            </summary>
+            {!!info?.until && (
+              <p>
+                Next eligible request after{" "}
+                {new Date(info.until).toLocaleString()}
+              </p>
+            )}
+            {Object.entries(periods).map(([period, title]) => (
+              <label key={period}>
+                <span>
+                  {title}
+                  <small>
+                    {info?.used[period] ?? 0} used · maximum {caps[period]}
+                  </small>
+                </span>
+                <input
+                  type="number"
+                  required
+                  step="1"
+                  min="0"
+                  max={caps[period]}
+                  disabled={demo}
+                  aria-label={name + " per " + period}
+                  value={current[period]}
+                  onChange={(e) =>
+                    change("quotas", {
+                      ...limits,
+                      [name]: {
+                        ...current,
+                        [period]:
+                          e.target.value === "" ? "" : Number(e.target.value),
+                      },
+                    })
+                  }
+                />
+              </label>
+            ))}
+            <button
+              type="button"
+              className="btn"
+              disabled={demo}
+              onClick={() =>
+                change("quotas", { ...limits, [name]: quotaDefaults[name] })
+              }
+            >
+              Reset {name} limits
+            </button>
+          </details>
+        );
+      })}
+    </section>
+  );
+}
 
 export function LocalData({ health, demo, action }) {
   const [busy, setBusy] = useState(false);

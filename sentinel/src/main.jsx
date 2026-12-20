@@ -26,7 +26,13 @@ import {
   ChevronRight,
   Check,
 } from "lucide-react";
-import { Sandbox, Brief, Diagnostics, LocalData } from "./Intelligence";
+import {
+  Sandbox,
+  Brief,
+  Diagnostics,
+  LocalData,
+  RateSettings,
+} from "./Intelligence";
 import { providerNames } from "../shared.mjs";
 import { World } from "./Map";
 import {
@@ -693,6 +699,7 @@ function App() {
         {[6, 7, 9].includes(page) && (
           <SettingsForm
             key={page}
+            usage={state.usage}
             {...{
               page,
               config,
@@ -1418,7 +1425,7 @@ function Investigation({
     </Modal>
   );
 }
-function SettingsForm({ page, config, health, demo, action }) {
+function SettingsForm({ page, config, health, demo, action, usage }) {
   const [draft, set] = useState(null),
     [saving, busy] = useState(false);
   const c = draft ?? config;
@@ -1643,6 +1650,7 @@ function SettingsForm({ page, config, health, demo, action }) {
               />
             </label>
           ))}
+          <RateSettings limits={c.quotas} {...{ usage, change, demo }} />
         </>
       )}
       <button className="primary" disabled={saving}>

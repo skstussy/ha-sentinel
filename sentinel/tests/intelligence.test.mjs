@@ -5,12 +5,123 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pack } from "tar-stream";
 import { gzipSync } from "node:zlib";
+import { requestBudget } from "../limits.mjs";
+import { quotaDefaults, day } from "../shared.mjs";
 import { geoDatabases } from "../geo.mjs";
 import { intelligence } from "../intel.mjs";
 import { database } from "../store.mjs";
 import { confidence, investigationReport, providerNames } from "../shared.mjs";
 
 const fixtures = process.env.TEST_MMDB_DIR;
+test("budgets survive restarts, roll over and enforce the tightest window", async (t) => {
+  let store;
+  t.after(() => store?.db.close());
+  const env = await isolated(t);
+  const path = join(env.DATA_DIR, "check.db");
+  store = database(path);
+  let now = Date.UTC(2026, 0, 1);
+  const settings = structuredClone(store.config);
+  settings.quotas.VirusTotal = { minute: 1, day: 2, week: 3, month: 4 };
+  const configure = () =>
+    store.action({ action: "settings", config: settings }, "admin");
+  assert.equal(configure(), undefined);
+  const start = () =>
+    requestBudget(
+      store.db,
+      () => store.config.quotas,
+      () => now,
+    );
+  let limit = start();
+  const send = () => limit.take("VirusTotal");
+  const denied = () => assert.throws(send, /Rate limited/);
+  send();
+  denied();
+  store.db.close();
+  store = database(path);
+  limit = start();
+  denied();
+  now += 60000;
+  send();
+  now += 60000;
+  denied();
+  now += day;
+  send();
+  now += day;
+  denied();
+  now += 7 * day;
+  send();
+  now += 7 * day;
+  denied();
+  now += 31 * day;
+  send();
+  assert.equal(limit.usage().VirusTotal.used.month, 1);
+  settings.quotas.VirusTotal.minute = 5;
+  assert.ok(configure());
+  settings.quotas.VirusTotal.minute = 0;
+  assert.equal(configure(), undefined);
+  now += day;
+  denied();
+  assert.equal(limit.usage().VirusTotal.disabled, true);
+});
+test("manual refresh, duplicate requests and automatic lookup share rate and retry budgets", async () => {
+  let now = Date.UTC(2026, 0, 1);
+  const budget = requestBudget(
+    undefined,
+    () => quotaDefaults,
+    () => now,
+  );
+  let calls = 0;
+  const transport = async (url, headers, plain, observe) => {
+    calls++;
+    if (calls === 2) {
+      observe(
+        new Response(null, { status: 429, headers: { "Retry-After": "90" } }),
+      );
+      throw Error("HTTP 429");
+    }
+    return { country: "SE" };
+  };
+  const run = intelligence(
+    { IPINFO_TOKEN: "mock" },
+    {},
+    {},
+    transport,
+    undefined,
+    undefined,
+    budget,
+  );
+  const check = (force = false) => run(address, ["IPinfo"], force);
+  await Promise.all([check(), check(), check(true)]);
+  assert.equal(calls, 1);
+  assert.equal((await check(true)).diagnostics.IPinfo, "Rate limited");
+  now += 89000;
+  assert.equal((await check(true)).diagnostics.IPinfo, "Rate limited");
+  assert.equal((await check()).diagnostics.IPinfo, "Cached");
+  assert.equal(calls, 2);
+  now += 1000;
+  await check(true);
+  assert.equal(calls, 3);
+  budget.observe(
+    "IPinfo",
+    new Response(null, {
+      headers: {
+        "X-RateLimit-Remaining": "0",
+        "X-RateLimit-Reset": String(now / 1000 + 70),
+      },
+    }),
+  );
+  assert.equal(budget.usage().IPinfo.until, now + 70000);
+  budget.observe(
+    "IPinfo",
+    new Response(null, {
+      status: 503,
+      headers: { "Retry-After": new Date(now + 120000).toUTCString() },
+    }),
+  );
+  assert.equal(budget.usage().IPinfo.until, now + 120000);
+  assert.equal((await check(true)).diagnostics.IPinfo, "Rate limited");
+  assert.equal(calls, 3);
+});
 const fixture = (kind) =>
   join(
     fixtures,
@@ -192,6 +303,7 @@ test(
         ),
       );
     };
+    let clock = Date.now();
     const geo = await geoDatabases(
       env,
       {
@@ -201,6 +313,7 @@ test(
       },
       health,
       http,
+      requestBudget(undefined, undefined, () => clock),
     );
     t.after(() => geo.stop());
     await Promise.all([geo.check(), geo.check()]);
@@ -208,13 +321,18 @@ test(
     assert.equal(health["City update"], "Updated");
     assert.equal(geo.lookup(address).asn, 29518);
     await geo.check();
+    assert.equal(health["City update"], "Rate limited");
+    clock += day;
+    await geo.check();
     assert.equal(gets, 2);
+    clock += day;
     expected.setUTCDate(3);
     mode = "wrong";
     await geo.check();
     assert.equal(gets, 4);
     assert.match(health["ASN update"], /failed/);
     assert.equal(geo.lookup(address).cc, "SE");
+    clock += day;
     mode = "unexpected";
     const before = requests;
     await geo.check();

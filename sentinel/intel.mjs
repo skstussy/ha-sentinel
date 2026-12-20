@@ -1,3 +1,4 @@
+import { requestBudget } from "./limits.mjs";
 import { Resolver } from "node:dns/promises";
 import { external, ip, matches, networks } from "./security.mjs";
 import { day, confidence, providerNames } from "./shared.mjs";
@@ -11,12 +12,13 @@ function shorten(s) {
         .trim()
     : undefined;
 }
-async function request(url, headers = {}, plain = false) {
+async function request(url, headers = {}, plain = false, observe) {
   const res = await fetch(url, {
     headers,
     signal: AbortSignal.timeout(4800),
     redirect: "error",
   });
+  observe(res);
   if (!res.ok) {
     await res.body?.cancel();
     throw Error("HTTP " + res.status);
@@ -35,9 +37,10 @@ export function intelligence(
   env,
   opts,
   health,
-  fetchData = request,
+  transport = request,
   geo,
   dns = resolver,
+  budget = requestBudget(),
 ) {
   const keys = {
     IPinfo: opts.ipinfo || env.IPINFO_TOKEN,
@@ -48,12 +51,21 @@ export function intelligence(
   for (const [name, key] of Object.entries(keys))
     health[name] = key ? "Key configured" : "No key";
   const cache = new Map(),
-    rates = new Map(),
     pending = new Map();
   let exits,
     expiry = 0,
     registries = {};
   async function lookup(provider, address) {
+    function reserve() {
+      const count = budget.take(provider);
+      health[provider + " usage"] = count + " requests since start";
+    }
+    function fetchData(url, headers, plain) {
+      reserve();
+      return transport(url, headers, plain, (res) =>
+        budget.observe(provider, res),
+      );
+    }
     const key = keys[provider],
       encoded = encodeURIComponent(address);
     if (provider in keys && !key) throw Error("No key");
@@ -62,6 +74,7 @@ export function intelligence(
         if (!geo) throw Error("Missing database");
         return geo.lookup(address);
       case "Reverse DNS":
+        reserve();
         return { host: (await dns.reverse(address))[0] };
       case "IPinfo": {
         const d = await fetchData("https://ipinfo.io/" + address + "/json", {
@@ -162,7 +175,6 @@ export function intelligence(
       }
     }
   }
-  const usage = new Map();
   async function get(p, address, force) {
     const k = p + ":" + address,
       now = Date.now(),
@@ -177,24 +189,6 @@ export function intelligence(
     if (p in keys && !keys[p]) return { status: "Missing key" };
     if (!force && entry?.until > now) return { ...entry, status: "Cached" };
     if (pending.has(k)) return pending.get(k);
-    const local = p === "Tor" && expiry > now;
-    const recent = (rates.get(p) || []).filter((x) => x > now - 60000);
-    const limit = p === "VirusTotal" ? 4 : p === "AbuseIPDB" ? 10 : 20;
-    if (!local && recent.length >= limit) {
-      health[p] = "Rate limited";
-      return { status: "Rate limited" };
-    }
-    if (!local) {
-      rates.set(p, recent.concat(now));
-      usage.set(p, (usage.get(p) || 0) + 1);
-      health[p + " usage"] =
-        usage.get(p) +
-        " requests since start · " +
-        (recent.length + 1) +
-        " / " +
-        limit +
-        " in latest request minute";
-    }
     const job = lookup(p, address)
       .then((result) => {
         health[p] = "Available";
@@ -210,7 +204,7 @@ export function intelligence(
       .catch((error) => {
         const status = /^HTTP (401|403)$/.test(error.message)
           ? "Access denied"
-          : error.message === "HTTP 429"
+          : error.message === "HTTP 429" || error.message === "Rate limited"
             ? "Rate limited"
             : error.name === "TimeoutError"
               ? "Timed out"
