@@ -268,6 +268,13 @@ test("local IP investigation, diagnostics and private report", async ({
     await expect(
       p.locator(".banReview details[open] .banEvidence"),
     ).toContainText("AS29518");
+    await p.getByText("Compare device activity").click();
+    await expect(p.locator(".sourceProfile")).toContainText("AS29518");
+    await expect(p.locator(".sourceProfile")).toContainText("HA ban");
+    await p.getByLabel("Known session IP").fill(event.ip);
+    await expect(p.locator(".deviceCheck")).toContainText("Same IP");
+    await p.getByLabel("Known session IP").fill("192.0.2.44");
+    await expect(p.locator(".deviceCheck")).toContainText("Different IP");
     expect(readFileSync(bans, "utf8")).toBe(contents);
     expect(app.store.sensors().failed_logins).toBe(1);
     await p.locator("nav").getByText("Overview").click();
@@ -396,6 +403,14 @@ test("replay clusters pause, split, mask, seek and open a specific reviewed IP",
     });
   });
   await p.reload();
+  await p.getByTitle("Command Center", { exact: true }).click();
+  await expect(p.locator(".commandMap")).toContainText("Reviewed HA bans");
+  await p.getByText("Flat map", { exact: true }).click();
+  await expect(p.locator(".commandMap .mapReadout")).toContainText(
+    "12 IPs mapped",
+  );
+  await expect(p.locator(".commandMap .trail")).toHaveCount(0);
+  await p.locator("nav").getByText("Overview").click();
   await p.getByTitle("Expand map").click();
   await p
     .getByRole("button", { name: "Historical replay", exact: true })
@@ -466,6 +481,99 @@ test("overview and mobile globe clusters support reduced motion and keyboard con
   await p.getByTitle("Recenter map").click();
   await expect(p.locator(".clusterPanel")).toHaveCount(0);
   await expect(p.locator(".zoomValue")).toHaveText("1.0×");
+});
+test("command center rotates masked wall scenes and keeps live controls out of the display", async ({
+  page: p,
+}) => {
+  await p.getByTitle("Command Center", { exact: true }).click();
+  await expect(p.locator(".opsStat")).toHaveCount(5);
+  await expect(p.locator(".commandMap .atmosphere")).toBeVisible();
+  await p.getByRole("button", { name: "Stop rotation" }).click();
+  await p.getByTitle("Country heatmap").click();
+  await expect(p.locator(".heatCells circle").first()).toBeVisible();
+  await p.getByLabel("Briefing date").selectOption("1");
+  await expect(p.locator(".briefing")).toContainText("Full day");
+  await p.getByRole("button", { name: "Wall display" }).click();
+  const wall = p.locator(".wallDisplay");
+  await expect(wall).toBeVisible();
+  await expect(wall.locator(".home")).toHaveCount(0);
+  await p.getByLabel("Display interval").selectOption("10");
+  await expect(wall.locator(".trendCard")).toBeVisible({ timeout: 13000 });
+  await p.getByTitle("Pause rotation").click();
+  await p.getByTitle("Next display").click();
+  await expect(wall.locator(".briefing")).toBeVisible();
+  await expect(wall).not.toContainText(
+    /203\.0\.113\.|198\.51\.100\.|192\.0\.2\.|2001:db8/,
+  );
+  await p.getByRole("button", { name: "Exit display" }).click();
+  await expect(wall).toHaveCount(0);
+  await p.setViewportSize({ width: 390, height: 844 });
+  await expect(p.locator(".commandMap")).toBeVisible();
+  expect(
+    await p.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+  ).toBeLessThanOrEqual(1);
+});
+test("network drill-down, private comparison, profile and event workspace links", async ({
+  page: p,
+}) => {
+  await p.getByTitle("IP Intelligence", { exact: true }).click();
+  await p.getByLabel("Group network activity").selectOption("prefix");
+  await p.locator(".netLine>button").first().click();
+  await p.locator(".netMembers button").first().click();
+  await expect(p.locator(".sourceProfile")).toContainText("Reputation history");
+  const address = await p.locator(".sourceProfile code").first().innerText();
+  await p.getByLabel("Known session IP").fill(address);
+  await expect(p.locator(".deviceCheck")).toContainText("Same IP");
+  await p.getByLabel("Session time (optional)").fill("2020-01-01T10:00");
+  await expect(p.locator(".deviceCheck")).toContainText("outside");
+  await p.getByTitle("Screenshot privacy").click();
+  await expect(p.locator(".sourceProfile")).toHaveCount(0);
+  await p.getByTitle("Screenshot privacy").click();
+  await expect(p.getByLabel("Known session IP")).toHaveValue("");
+  await p.getByText("Latest event", { exact: true }).click();
+  await p.getByRole("button", { name: "IP workspace", exact: true }).click();
+  await expect(p.locator(".sourceProfile code").first()).toHaveText(address);
+  await p.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await p.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+  ).toBeLessThanOrEqual(1);
+});
+test("histogram, persistent bookmarks, heat and globe following", async ({
+  page: p,
+}) => {
+  const enter = async () => {
+    await p.getByTitle("Expand map").click();
+    await p
+      .getByRole("button", { name: "Historical replay", exact: true })
+      .click();
+  };
+  await enter();
+  await p.locator(".timeBuckets button:enabled").nth(1).click();
+  const slider = p.getByLabel("Replay position");
+  const index = await slider.inputValue();
+  expect(Number(index)).toBeGreaterThan(1);
+  await expect(p.locator(".timeBuckets strong").first()).toBeVisible();
+  await p.getByText("☆ Bookmark", { exact: true }).click();
+  await p.reload();
+  await enter();
+  await p.getByLabel("Replay bookmarks").selectOption({ index: 1 });
+  await expect(slider).toHaveValue(index);
+  await p.getByText("★ Remove bookmark", { exact: true }).click();
+  await p.getByLabel("Map style").selectOption("Globe");
+  await expect(p.getByText("Follow replay")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(p.locator(".currentPin")).toBeVisible();
+  await p.getByTitle("Country heatmap").click();
+  await expect(p.locator(".heatCells")).toBeVisible();
+  await p.getByTitle("Next record").click();
+  await expect(p.locator(".currentPin")).toBeVisible();
+  await p.getByText("Follow replay").click();
+  await expect(p.getByText("Follow replay")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
 });
 test("map playback, zoom, marker, ranking, table filters and chart", async ({
   page: p,

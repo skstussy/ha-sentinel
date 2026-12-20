@@ -1,3 +1,11 @@
+# 1.9.0
+
+- Monitor the live command center, switch to a rotating wall display and review local daily briefings. Home Assistant remains the default theme, with Midnight Sentinel selectable.
+- Count distinct IPs per cluster, zoom into the group and inspect separate addresses even when coordinates coincide.
+- Follow historical records on the rotating globe, explore heat intensity, select incident markers and bookmark timeline positions.
+- Examine retained provider verdicts, group activity by network and compare HA failure evidence with known session details. Matches never authorize an unblock.
+- Update the app for these features. No new credentials, provider requests or companion permissions are required.
+
 # 1.8.0
 
 - Replay recorded login attempts and dated Home Assistant ban reviews on the attack map. Purple diamonds mark bans at their original ban times.

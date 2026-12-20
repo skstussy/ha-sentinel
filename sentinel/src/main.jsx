@@ -25,6 +25,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Check,
+  MonitorPlay,
 } from "lucide-react";
 import {
   Sandbox,
@@ -55,6 +56,9 @@ import "@fontsource-variable/inter/index.css";
 import "@fontsource/jetbrains-mono/400.css";
 import "./style.css";
 import "./themes.css";
+import "./command.css";
+import { Command, Briefing } from "./Command.jsx";
+import { Workspace } from "./Workspace.jsx";
 import {
   useDevice,
   Appearance,
@@ -85,6 +89,7 @@ const pages = [
   "Settings",
   "Incidents",
   "Activity Log",
+  "Command Center",
 ];
 const icons = [
   LayoutDashboard,
@@ -99,6 +104,7 @@ const icons = [
   Settings,
   FolderSearch,
   ScrollText,
+  MonitorPlay,
 ];
 const date = (t) =>
   new Date(t).toLocaleString("en-GB", {
@@ -156,6 +162,7 @@ function Modal({ close, children, panel = false }) {
 }
 function App() {
   const [p, updateDevice] = useDevice();
+  const [wall, setWall] = useState(false);
   const [editing, edit] = useState(false),
     [focus, setFocus] = useState(false);
   const localDay = (n) => {
@@ -197,6 +204,7 @@ function App() {
         if (e.message === "Authentication required") {
           revision.current = "";
           update(null);
+          setWall(false);
           choose(null);
           ask(null);
           pop(false);
@@ -218,6 +226,7 @@ function App() {
     return () => clearTimeout(t);
   }, [toast]);
   function go(n, f = {}) {
+    setWall(false);
     edit(false);
     showMenu(false);
     pop(false);
@@ -379,7 +388,11 @@ function App() {
   };
   const navClass = (mini ? "mini " : "") + (menu ? "menu " : "");
   return (
-    <div className={navClass + (focus ? "shell focus" : "shell")}>
+    <div
+      className={
+        (wall ? "onWall " : "") + navClass + (focus ? "shell focus" : "shell")
+      }
+    >
       {menu && <div className="shade" onClick={() => showMenu(false)} />}
       <aside>
         <div className="logo">
@@ -392,7 +405,7 @@ function App() {
           </button>
         </div>
         <nav>
-          {[0, 1, 2, 3, 10, 4, 5, 6, 7, 8, 11, 9].map((i) => {
+          {[0, 12, 1, 2, 3, 10, 4, 5, 6, 7, 8, 11, 9].map((i) => {
             const p = pages[i];
             let Icon = icons[i];
             return (
@@ -638,7 +651,15 @@ function App() {
               </button>
             </div>
             {replaying ? (
-              <Replay {...{ all, bans: state.bans, mapProps, demo }} />
+              <Replay
+                {...{
+                  all,
+                  bans: state.bans,
+                  mapProps,
+                  demo,
+                  cases: state.cases,
+                }}
+              />
             ) : (
               <>
                 <World {...mapProps} full />
@@ -651,6 +672,11 @@ function App() {
               </>
             )}
           </>
+        )}
+        {page === 12 && (
+          <Command
+            {...{ state, mapProps, go, open, now, err, wall, setWall }}
+          />
         )}
         {page === 10 && <Incidents {...{ state, action, open, go }} />}
         {page === 11 && (
@@ -688,6 +714,11 @@ function App() {
         )}
         {page === 4 && (
           <>
+            <Workspace
+              {...{ state, open, go, api }}
+              initial={filter.sourceIp}
+              masked={p.privacy || p.mask}
+            />
             <Sandbox config={config} />
             <Compare {...{ all, open, go }} />
           </>
@@ -773,6 +804,14 @@ function App() {
           />
         )}
         {page === 8 && (
+          <Briefing
+            state={state}
+            go={go}
+            open={open}
+            masked={p.privacy || p.mask}
+          />
+        )}
+        {page === 8 && (
           <section className="card padded">
             <h2>Incident reports</h2>
             <p>
@@ -821,6 +860,7 @@ function App() {
       {current && (
         <Investigation
           key={current.id}
+          masked={p.mask || p.privacy}
           {...{
             e: current,
             saveBrief: (report) => {
@@ -1196,6 +1236,7 @@ function Table({
 }
 function Investigation({
   e,
+  masked,
   saveBrief,
   all,
   policy,
@@ -1262,6 +1303,11 @@ function Investigation({
           {e.status || "Unreviewed"}
         </p>
         <div className="row actions">
+          {!masked && (
+            <button className="btn" onClick={() => go(4, { sourceIp: e.ip })}>
+              IP workspace
+            </button>
+          )}
           {pol ? (
             <button
               className="btn"

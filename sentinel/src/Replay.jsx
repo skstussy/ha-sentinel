@@ -10,6 +10,7 @@ import {
   KeyRound,
 } from "lucide-react";
 import { replayHistory, located } from "../shared.mjs";
+import { ReplayChart } from "./Command.jsx";
 import { World } from "./Map";
 import { Period } from "./Customize";
 
@@ -24,7 +25,7 @@ const stamp = (ms) =>
     dateStyle: "medium",
     timeStyle: "medium",
   });
-export function Replay({ all, bans, mapProps, demo }) {
+export function Replay({ all, bans, mapProps, demo, cases }) {
   // A live poll must not move the selected historical frame or add records mid-play.
   const [{ rows, undated }] = useState(() => replayHistory(all, bans?.items));
   const first = localDay(rows[0]?.time ?? Date.now()),
@@ -112,6 +113,7 @@ export function Replay({ all, bans, mapProps, demo }) {
         </div>
         {selected ? (
           <>
+            <ReplayChart {...{ records, index, jump, cases, demo, masked }} />
             <div className="replayTransport">
               <button
                 className="btn"
@@ -228,6 +230,7 @@ export function Replay({ all, bans, mapProps, demo }) {
           full
           replay
           timeline={[source, a, b, index].join("/")}
+          p={{ ...mapProps.p, speed: speed || 8 }}
           playbackActive={playing}
           pauseReplay={() => play(false)}
           inspect={(e) => {

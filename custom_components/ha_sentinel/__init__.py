@@ -30,7 +30,7 @@ async def async_setup(hass, config):
             )
         ]
     )
-    add_extra_js_url(hass, "/ha-sentinel-assets/cards.js?v=1.8.0")
+    add_extra_js_url(hass, "/ha-sentinel-assets/cards.js?v=1.9.0")
     return True
 
 

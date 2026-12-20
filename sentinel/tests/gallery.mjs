@@ -35,6 +35,9 @@ try {
   await page.getByLabel("Map style").selectOption("Globe");
   await page.getByText("Day / night").click();
   await shot("globe");
+  await page.getByTitle("Command Center", { exact: true }).click();
+  await page.locator(".atmosphere").waitFor();
+  await shot("command");
 } finally {
   await browser.close();
   server.close();

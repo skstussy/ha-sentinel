@@ -23,6 +23,18 @@ All screenshots use isolated simulated data. [Mobile](docs/mobile.png) · [Inter
 
 ![Midnight Sentinel with a local map and simulated alerts](docs/midnight.png)
 
+## Command Center
+
+Open **Command Center** for live threat indicators, the rotating globe, recent sources and an hourly chart. Switch to **Flat map** for a worldwide view. **Auto** shows dated, reviewed bans when the last 24 hours contain no failures. The ban layer keeps the original ban times separate from recorded login attempts.
+
+![Command Center in Midnight Sentinel with simulated sources](docs/command.png)
+
+- Select **Wall display** to rotate through the map, trends and briefing with IPs and the home marker hidden.
+- Open **Reports > Daily briefing** to review a local calendar day. Choose **IP Intelligence** for saved reputation history, network groups and device comparison.
+- **Home Assistant** remains the default theme. Choose **Midnight Sentinel** or **Reduce motion** in **Settings > Appearance**.
+
+[Command Center and investigation guide](sentinel/DOCS.md#command-center)
+
 ## Enable log forwarding
 
 Sentinel listens for new failed authentication warnings on Home Assistant’s local event bus. A green connection indicator confirms the connection. To deliver warnings, Home Assistant also needs [System Log event forwarding](https://www.home-assistant.io/integrations/system_log/), which is off by default.
@@ -60,6 +72,8 @@ To unblock a verified device, correct its saved password first. For a proxy bloc
 ## Replay the attack map
 
 Open **Attack Map > Historical replay** or **Blocklist > Replay on attack map**. Choose a date range, select login attempts, reviewed bans or both, and press **Play**. Drag the slider or step back to inspect a record. For a large selection, choose **~1 min** to see the sequence in batches.
+
+Select a histogram bar to jump to activity. Diamonds flag incident starts in the selection. Save a position with **Bookmark**. For automatic camera tracking choose **Globe > Follow replay**. Turn on **Country heatmap** for animated location intensity.
 
 **Explore clusters.** Each number counts distinct IPs in that group. Select it to pause playback, zoom in and search by IP, place, ASN or network. The list keeps every member accessible even when several IPs share one location. Choose **View ban** or the latest login attempt for details. The clock icon returns to that source on the timeline.
 

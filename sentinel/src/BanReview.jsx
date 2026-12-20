@@ -175,7 +175,14 @@ export function BanReview({
                   : "Awaiting investigation"}
             </small>
           </summary>
-          {review && !masked && <Evidence review={review} />}
+          {review && !masked && (
+            <>
+              <Evidence review={review} />
+              <button className="btn" onClick={() => go(4, { sourceIp: ip })}>
+                Compare device activity
+              </button>
+            </>
+          )}
           {masked && (
             <p>Turn off masking to inspect evidence or review a ban.</p>
           )}

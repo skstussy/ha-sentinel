@@ -4,6 +4,7 @@ import {
   geoPath,
   geoOrthographic,
   geoDistance,
+  geoInterpolate,
   geoCircle,
   geoGraticule10,
 } from "d3-geo";
@@ -64,6 +65,9 @@ export function World({
   expand,
   small = false,
   full = false,
+  command = false,
+  reviewsOnly = false,
+  wall = false,
   replay = false,
   pauseReplay,
   inspect,
@@ -81,6 +85,7 @@ export function World({
     [risk, level] = useState(""),
     [access, block] = useState("");
   const globe = p.map === "Globe";
+  const viewWidth = globe ? 480 : 1050;
   const filtered = useMemo(
     () =>
       events.filter(
@@ -119,6 +124,11 @@ export function World({
   }
 
   const [heat, setHeat] = useState(false),
+    [follow, track] = useState(true),
+    [spin, turn] = useState(command),
+    [reduced, reduce] = useState(
+      () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    ),
     [pos, setPos] = useState(100),
     [playing, play] = useState(false),
     [hover, tip] = useState(null);
@@ -142,7 +152,7 @@ export function World({
     if (pos === 100) play(false);
   }, [pos]);
   const when = replay ? end : start + ((end - start) * pos) / 100;
-  const masked = small || p.mask || p.privacy;
+  const masked = small || wall || p.mask || p.privacy;
   const [selection, select] = useState(null);
   const [highlight, highlightIp] = useState(null);
   const dotsId = React.useId();
@@ -150,9 +160,68 @@ export function World({
   const motion = useRef(),
     origin = useRef();
   const wide = size.width >= 790;
+  const calm = p.calm || reduced;
+  const camera = useRef(angle);
+  camera.current = angle;
+  const followTarget =
+    replay && globe && follow && located(events[0]) ? events[0] : null;
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const change = () => reduce(mq.matches);
+    mq.addEventListener("change", change);
+    return () => mq.removeEventListener("change", change);
+  }, []);
+  useEffect(() => {
+    if (!globe || selection || v.k !== 1) return;
+    const start = camera.current;
+    if (followTarget && calm) {
+      rotate([-followTarget.lon, -followTarget.lat]);
+      return;
+    }
+    if (!followTarget && (calm || !spin || hover)) return;
+    const route =
+      followTarget &&
+      geoInterpolate(
+        [-start[0], -start[1]],
+        [followTarget.lon, followTarget.lat],
+      );
+    let id,
+      last = 0,
+      elapsed = 0;
+    function frame(t) {
+      if (!last) last = t - 42;
+      if (t - last >= 40) {
+        elapsed += Math.min(100, t - last);
+        last = t;
+        if (route) {
+          const f = Math.min(
+            1,
+            elapsed /
+              (playbackActive ? Math.min(760, 1250 / (p.speed || 1)) : 650),
+          );
+          const [x, y] = route(f * f * (3 - 2 * f));
+          rotate([-x, -y]);
+          if (f === 1) return;
+        } else rotate([(start[0] + elapsed * 0.004) % 360, start[1]]);
+      }
+      id = requestAnimationFrame(frame);
+    }
+    id = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(id);
+  }, [
+    globe,
+    spin,
+    calm,
+    followTarget,
+    !!hover && !replay,
+    selection,
+    v.k,
+    playbackActive,
+    p.speed,
+  ]);
   const unit = Math.max(
     0.8,
-    1 / Math.min(size.width / 1050, size.height / 440),
+    1 / Math.min(size.width / viewWidth, size.height / 440),
   );
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) => {
@@ -205,6 +274,9 @@ export function World({
     else svg.current.focus({ preventScroll: true });
   }
   function explore(point, element) {
+    if (wall) return;
+    turn(false);
+    tip(null);
     if (point.members.size === 1) {
       open(point.e);
       return;
@@ -218,7 +290,16 @@ export function World({
       previous: selection?.previous || { k: v.k, c: v.c },
       context,
     });
-    moveTo(clusterView(point, v.k, size.width, size.height, wide ? 350 : 0));
+    moveTo(
+      clusterView(
+        point,
+        v.k,
+        size.width,
+        size.height,
+        wide ? 350 : 0,
+        viewWidth,
+      ),
+    );
   }
   // Keep the clicked membership stable while zoom splits the group and live data polls.
   const context = [
@@ -256,20 +337,27 @@ export function World({
     [draw, globe],
   );
   const spacing = v.spacing ?? v.k;
-  const { points, counts, unique } = useMemo(() => {
-    const counts = {};
+  const { points, counts, unique, hasLocations } = useMemo(() => {
+    const counts = Object.create(null),
+      projected = new Map();
     const groups = mapClusters(
       filtered,
       (e) => {
         if (e.time > when) return;
         const name = aliases[e.country] || e.country;
         if (e.country) counts[name] = (counts[name] || 0) + 1;
-        if (located(e) && visible(e.lon, e.lat))
-          return projection([e.lon, e.lat]);
+        if (!located(e)) return;
+        const key = e.lon + "/" + e.lat;
+        if (!projected.has(key))
+          projected.set(
+            key,
+            visible(e.lon, e.lat) ? projection([e.lon, e.lat]) : null,
+          );
+        return projected.get(key);
       },
       (40 * unit) / spacing,
     );
-    return { ...groups, counts };
+    return { ...groups, counts, hasLocations: projected.size > 0 };
   }, [filtered, when, spacing, projection, unit]);
   const max = Math.max(1, ...Object.values(counts));
   function change(k, c = v.c) {
@@ -290,6 +378,8 @@ export function World({
     const a = drag.current,
       b = coords(evt);
     if (globe && v.k === 1) {
+      turn(false);
+      track(false);
       rotate([
         a.angle[0] + (b.x - a.x) * 0.32,
         Math.max(-89, Math.min(89, a.angle[1] - (b.y - a.y) * 0.32)),
@@ -308,7 +398,7 @@ export function World({
     r = 1 / k;
   // Anchor the destination at its geographic point, offset only its label when crowded.
   const iconScale = r * unit;
-  const scale = Math.min(size.width / 1050, size.height / 440) * k;
+  const scale = Math.min(size.width / viewWidth, size.height / 440) * k;
   const onScreen = (x, y) => {
     const dx = (x - v.c[0]) * scale;
     return (
@@ -346,7 +436,12 @@ export function World({
         )
       : null;
   const css = {
-    viewBox: [v.c[0] - 525 * r, v.c[1] - 220 * r, 1050 * r, 440 * r].join(" "),
+    viewBox: [
+      v.c[0] - (viewWidth / 2) * r,
+      v.c[1] - 220 * r,
+      viewWidth * r,
+      440 * r,
+    ].join(" "),
   };
   return (
     <section className={"card world " + (small ? "small" : full ? "full" : "")}>
@@ -354,34 +449,70 @@ export function World({
         <header>
           <h2>
             <Globe2 />
-            {replay ? "Historical attack map" : "Global Attack Map"}
+            {reviewsOnly
+              ? "Reviewed HA bans"
+              : replay
+                ? "Historical attack map"
+                : "Global Attack Map"}
           </h2>
-          <div className="row">
-            {!replay && (
+          {!wall && (
+            <div className="row">
+              {globe &&
+                (!replay ? (
+                  <button
+                    className="globeSwitch"
+                    disabled={calm}
+                    aria-pressed={spin && !calm}
+                    onClick={() => {
+                      if (v.k !== 1) {
+                        select(null);
+                        view(reset());
+                      }
+                      turn(!spin);
+                    }}
+                  >
+                    {spin && !calm ? "Stop rotation" : "Rotate globe"}
+                  </button>
+                ) : (
+                  <button
+                    className="globeSwitch"
+                    aria-pressed={follow}
+                    onClick={() => {
+                      select(null);
+                      view(reset());
+                      track(!follow);
+                    }}
+                  >
+                    Follow replay
+                  </button>
+                ))}
+              {!replay && !command && (
+                <button
+                  className={"switch " + (pos === 100 ? "active" : "")}
+                  onClick={() => {
+                    setPos(100);
+                    play(false);
+                  }}
+                >
+                  <i />
+                  {pos === 100 ? "Live" : "Go live"}
+                </button>
+              )}
               <button
-                className={"switch " + (pos === 100 ? "active" : "")}
-                onClick={() => {
-                  setPos(100);
-                  play(false);
-                }}
+                title="Country heatmap"
+                aria-pressed={heat}
+                className={heat ? "on" : ""}
+                onClick={() => setHeat(!heat)}
               >
-                <i />
-                {pos === 100 ? "Live" : "Go live"}
+                <Layers />
               </button>
-            )}
-            <button
-              title="Country heatmap"
-              className={heat ? "on" : ""}
-              onClick={() => setHeat(!heat)}
-            >
-              <Layers />
-            </button>
-            {expand && (
-              <button title="Expand map" onClick={expand}>
-                <Maximize />
-              </button>
-            )}
-          </div>
+              {expand && (
+                <button title="Expand map" onClick={expand}>
+                  <Maximize />
+                </button>
+              )}
+            </div>
+          )}
         </header>
       )}
       {full && (
@@ -471,12 +602,20 @@ export function World({
       )}
       {!small && unique > 0 && (
         <div className="mapReadout">
-          <strong>{ipCount(unique)} mapped</strong>
+          <strong>
+            {ipCount(unique)} {globe ? "on hemisphere" : "mapped"}
+          </strong>
           <span>
             {clusters} {clusters === 1 ? "cluster" : "clusters"} in view
           </span>
-          {clusters > 0 && (
+          {!wall && clusters > 0 && (
             <span className="mapHint">Select a number to zoom and inspect</span>
+          )}
+          {heat && (
+            <small>
+              Heat · {replay || reviewsOnly ? "records" : "attempts"} per
+              location
+            </small>
           )}
           <span className="zoomValue">{v.k.toFixed(1)}×</span>
         </div>
@@ -484,6 +623,8 @@ export function World({
       <div
         className={
           "atlas " +
+          (globe ? "sphere " : "") +
+          (heat ? "thermal " : "") +
           (p.map === "Midnight" ? "midmap" : "") +
           (selection && wide ? " withPanel" : "")
         }
@@ -514,6 +655,22 @@ export function World({
             }}
           >
             <defs>
+              <radialGradient id={dotsId + "sea"} cx="35%" cy="27%" r="80%">
+                <stop stopColor="#1a5076" />
+                <stop offset=".66" stopColor="#082437" />
+                <stop offset="1" stopColor="#040d20" />
+              </radialGradient>
+              <radialGradient id={dotsId + "shade"} cx="39%" cy="32%" r="68%">
+                <stop stopColor="#acf3ff" stopOpacity=".12" />
+                <stop offset=".65" stopColor="#011226" stopOpacity=".04" />
+                <stop offset=".93" stopColor="#010718" stopOpacity=".68" />
+                <stop offset="1" stopColor="#09acdf" stopOpacity=".42" />
+              </radialGradient>
+              <radialGradient id={dotsId + "hot"}>
+                <stop stopColor="#ffde72" stopOpacity=".96" />
+                <stop offset=".36" stopColor="#fd7339" stopOpacity=".62" />
+                <stop offset="1" stopColor="#f83256" stopOpacity="0" />
+              </radialGradient>
               <pattern
                 id={dotsId}
                 patternTransform={"scale(" + r + ")"}
@@ -530,22 +687,24 @@ export function World({
                   cx="500"
                   cy="210"
                   r="207"
-                  fill="#0a233b"
+                  className="atmosphere"
+                  fill={"url(#" + dotsId + "sea)"}
                   stroke="#399dc1"
                   strokeWidth="2"
                 />
                 <path
                   d={draw(geoGraticule10())}
                   fill="none"
-                  stroke="#27506c"
+                  stroke="#60badb"
+                  opacity=".35"
                   strokeWidth=".8"
                 />
                 {shapes.map(([name, d]) => (
                   <path
                     key={name}
                     d={d}
-                    fill="#235174"
-                    stroke="#447999"
+                    fill="#256188"
+                    stroke="#5898b1"
                     vectorEffect="non-scaling-stroke"
                     strokeWidth=".55"
                   />
@@ -556,6 +715,15 @@ export function World({
                 {base}
                 <g fill={"url(#" + dotsId + ")"}>{dots}</g>
               </>
+            )}
+            {globe && (
+              <circle
+                cx="500"
+                cy="210"
+                r="207"
+                pointerEvents="none"
+                fill={"url(#" + dotsId + "shade)"}
+              />
             )}
             {night && (
               <path
@@ -597,12 +765,27 @@ export function World({
                     opacity={0.23 + (0.7 * counts[n]) / max}
                   >
                     <title>
-                      {n} · {counts[n]} {replay ? "records" : "attempts"}
+                      {n} · {counts[n]}{" "}
+                      {replay || reviewsOnly ? "records" : "attempts"}
                     </title>
                   </path>
                 ) : null,
               )}
-            {showHome &&
+            {heat && (
+              <g pointerEvents="none" className="heatCells">
+                {markers.map(({ e, x, y, n }) => (
+                  <circle
+                    key={e.id ?? e.ip}
+                    cx={x}
+                    cy={y}
+                    r={iconScale * (20 + Math.min(48, 9 * Math.log2(n + 1)))}
+                    fill={"url(#" + dotsId + "hot)"}
+                  />
+                ))}
+              </g>
+            )}
+            {config.destination &&
+              (showHome || globe) &&
               !heat &&
               !small &&
               points
@@ -610,18 +793,25 @@ export function World({
                 .slice(0, 32)
                 .map(({ x, y, e }, i) => {
                   const color = colors[levels.indexOf(severity(e.score))];
-                  const d =
-                    "M" +
-                    x +
-                    " " +
-                    y +
-                    " Q" +
-                    (x + home[0]) / 2 +
-                    " " +
-                    (Math.min(y, home[1]) -
-                      Math.min(165, Math.abs(x - home[0]) * 0.41 + 30)) +
-                    " " +
-                    home.join(" ");
+                  const d = globe
+                    ? draw({
+                        type: "LineString",
+                        coordinates: [
+                          [e.lon, e.lat],
+                          [lon, lat],
+                        ],
+                      })
+                    : "M" +
+                      x +
+                      " " +
+                      y +
+                      " Q" +
+                      (x + home[0]) / 2 +
+                      " " +
+                      (Math.min(y, home[1]) -
+                        Math.min(165, Math.abs(x - home[0]) * 0.41 + 30)) +
+                      " " +
+                      home.join(" ");
                   return (
                     <g
                       key={e.id ?? e.ip}
@@ -693,8 +883,8 @@ export function World({
                     (replay && e === events[0] ? " currentPin" : "")
                   }
                   key={e.id ?? e.ip}
-                  tabIndex="0"
-                  role="button"
+                  tabIndex={wall ? -1 : 0}
+                  role={wall ? "img" : "button"}
                   aria-label={
                     multiple
                       ? "Zoom into cluster of " +
@@ -707,7 +897,9 @@ export function World({
                         (masked ? e.country || "source" : e.ip)
                   }
                   onPointerDown={(evt) => evt.stopPropagation()}
-                  onPointerEnter={() => tip(point)}
+                  onPointerEnter={(e) => {
+                    if (e.pointerType !== "touch" && !wall) tip(point);
+                  }}
                   onPointerLeave={() => tip(null)}
                   onKeyDown={(evt) => {
                     if (evt.key === "Enter" || evt.key === " ") {
@@ -784,32 +976,36 @@ export function World({
               {hover.n} {hover.n === 1 ? "record" : "records"}
             </span>
           )}
-          <div className="zoom">
-            <button title="Zoom in" onClick={() => change(k * 1.5)}>
-              <Plus />
-            </button>
-            <button title="Zoom out" onClick={() => change(k / 1.5)}>
-              <Minus />
-            </button>
-            <button
-              title="Recenter map"
-              onClick={() => {
-                select(null);
-                tip(null);
-                moveTo(reset());
-                rotate([0, -15]);
-              }}
-            >
-              <LocateFixed />
-            </button>
-          </div>
+          {!wall && (
+            <div className="zoom">
+              <button title="Zoom in" onClick={() => change(k * 1.5)}>
+                <Plus />
+              </button>
+              <button title="Zoom out" onClick={() => change(k / 1.5)}>
+                <Minus />
+              </button>
+              <button
+                title="Recenter map"
+                onClick={() => {
+                  select(null);
+                  tip(null);
+                  moveTo(reset());
+                  rotate([0, -15]);
+                }}
+              >
+                <LocateFixed />
+              </button>
+            </div>
+          )}
           {!markers.length && (
             <span className="mapTip">
               {points.length
                 ? "Recenter to see all pins"
-                : replay
-                  ? "No pins visible at this step"
-                  : "No geolocated events"}
+                : globe && hasLocations
+                  ? "Rotate to see sources on the far side"
+                  : replay
+                    ? "No pins visible at this step"
+                    : "No geolocated events"}
             </span>
           )}
         </div>
@@ -835,7 +1031,7 @@ export function World({
       {!small && (
         <footer>
           <div className="legend">
-            {replay && (
+            {(replay || reviewsOnly) && (
               <span>
                 <i
                   style={{
@@ -847,15 +1043,16 @@ export function World({
                 HA ban
               </span>
             )}
-            {levels
-              .slice()
-              .reverse()
-              .map((l, i) => (
-                <span key={l}>
-                  <i style={{ background: colors[3 - i] }} />
-                  {l}
-                </span>
-              ))}
+            {!reviewsOnly &&
+              levels
+                .slice()
+                .reverse()
+                .map((l, i) => (
+                  <span key={l}>
+                    <i style={{ background: colors[3 - i] }} />
+                    {l}
+                  </span>
+                ))}
             {showHome && (
               <span>
                 <House color="var(--accent)" />
@@ -863,7 +1060,7 @@ export function World({
               </span>
             )}
           </div>
-          {!replay && (
+          {!replay && !command && (
             <button
               className="play"
               onClick={() => {

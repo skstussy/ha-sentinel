@@ -63,9 +63,9 @@ export function mapClusters(rows, project, spacing) {
 }
 
 // Keep the entire original group on screen even after it splits into smaller pins.
-export function clusterView(point, k, width, height, drawer) {
+export function clusterView(point, k, width, height, drawer, viewWidth = 1050) {
   const { left, right, top, bottom } = point;
-  const scale = Math.min(width / 1050, height / 440);
+  const scale = Math.min(width / viewWidth, height / 440);
   const fit =
     Math.min(
       ((width - drawer) * 0.68) / Math.max(1, right - left),

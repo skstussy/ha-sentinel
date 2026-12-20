@@ -232,6 +232,11 @@ export async function makeApp(env = process.env, args = process.argv) {
       rev,
     });
   });
+  app.get("/api/reputation", (req, res) => {
+    const address = ip(req.query.ip);
+    if (!address) return res.status(400).json({ error: "Invalid address" });
+    res.json(store.reputation(address));
+  });
   app.get("/api/source", (req, res) =>
     res.json(store.source(ip(req.query.ip))),
   );

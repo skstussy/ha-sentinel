@@ -117,6 +117,10 @@ export function banReviews(store, intel, budget) {
     for (const name of selected) {
       const status = result.diagnostics[name];
       const evidence = result.observations[name];
+      if (evidence) {
+        store.remember(entry.ip, { [name]: entry.review[name]?.evidence });
+        store.remember(entry.ip, { [name]: evidence });
+      }
       entry.review[name] = {
         status,
         checked: result.checkedAt,

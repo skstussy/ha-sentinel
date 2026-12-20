@@ -31,6 +31,7 @@ export function database(
  CREATE INDEX IF NOT EXISTS source ON events(ip,time);
  CREATE INDEX IF NOT EXISTS country ON events(cc);
  CREATE TABLE IF NOT EXISTS policy(ip TEXT PRIMARY KEY,status TEXT,until INTEGER,time INTEGER);
+ CREATE TABLE IF NOT EXISTS reputation(ip TEXT,provider TEXT,at INTEGER,data TEXT NOT NULL,PRIMARY KEY(ip,at,provider));
  CREATE TABLE IF NOT EXISTS ban_reviews(ip TEXT PRIMARY KEY,banned INTEGER,checked INTEGER NOT NULL,data TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS config(id INTEGER PRIMARY KEY,data TEXT);
  CREATE TABLE IF NOT EXISTS archived_tests(id INTEGER PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE);
@@ -57,9 +58,29 @@ export function database(
       action,
       target,
     );
+  // Save only the numeric/boolean verdicts. Cache hits retain the original timestamp.
+  const saveSignal = q("INSERT OR IGNORE INTO reputation VALUES (?,?,?,?)");
+  function remember(address, observations) {
+    if (!observations || demo || addressKind(address) !== "public") return;
+    for (const [provider, row] of Object.entries(observations)) {
+      if (
+        !["AbuseIPDB", "VirusTotal", "GreyNoise", "Tor"].includes(provider) ||
+        !Number.isSafeInteger(row?.at)
+      )
+        continue;
+      const fields = {};
+      for (const key of ["abuse", "reports", "malicious"])
+        if (Number.isFinite(row[key])) fields[key] = row[key];
+      for (const key of ["tor", "noise"])
+        if (typeof row[key] === "boolean") fields[key] = row[key];
+      if (Object.keys(fields).length)
+        saveSignal.run(address, provider, row.at, JSON.stringify(fields));
+    }
+  }
   function purge() {
     const cutoff = Date.now() - config.retention * day;
     q("DELETE FROM events WHERE time<?").run(cutoff);
+    q("DELETE FROM reputation WHERE at<?").run(cutoff);
     q("DELETE FROM ban_reviews WHERE checked<?").run(cutoff);
     q(
       "DELETE FROM cases WHERE NOT EXISTS (SELECT 1 FROM events WHERE events.incident=cases.id)",
@@ -159,6 +180,8 @@ export function database(
       }
       return e;
     }
+    remember(e.ip, e.observations);
+    remember(e.ip, details.observations);
     // Drop old provider-derived fields before replacing evidence for this event.
     for (const observation of Object.values(e.observations || {})) {
       for (const field of Object.keys(observation))
@@ -327,6 +350,18 @@ export function database(
     sensors,
     audit,
     source,
+    remember,
+    reputation(address) {
+      return q(
+        "SELECT provider,at,data FROM reputation WHERE ip=? AND at>=? ORDER BY at DESC LIMIT 500",
+      )
+        .all(address, Date.now() - config.retention * day)
+        .map(({ provider, at, data }) => ({
+          provider,
+          at,
+          ...JSON.parse(data),
+        }));
+    },
     event(id) {
       const row = q("SELECT * FROM monitor_events WHERE id=?").get(id);
       return row && unpack(row);

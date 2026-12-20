@@ -21,6 +21,130 @@ import {
   replayHistory,
 } from "../shared.mjs";
 
+import {
+  daily,
+  deviceEvidence,
+  groupSources,
+  canonical,
+  bookmarkKeys,
+  prefix,
+  reputation,
+  timeBins,
+} from "../src/insights.mjs";
+test("local-day briefing excludes previous events, reviewed and trusted alerts", () => {
+  const now = +new Date(2025, 4, 12, 15),
+    midnight = +new Date(2025, 4, 12);
+  const a = { ip: "192.0.2.1", score: 91, time: midnight };
+  const state = {
+    now,
+    all: [
+      { ...a, time: now, status: "reviewed" },
+      { ...a, ip: "192.0.2.2" },
+      a,
+      { ...a, time: midnight - 1 },
+    ],
+    policy: [{ ip: "192.0.2.2", status: "trusted" }],
+    config: { threshold: 80 },
+    bans: { items: [{ banned: now }, { banned: null }] },
+  };
+  const summary = daily(state);
+  assert.equal(summary.rows.length, 3);
+  assert.equal(summary.prior, 1);
+  assert.equal(summary.fresh, 1);
+  assert.equal(summary.unique, 2);
+  assert.equal(summary.bans.length, 1);
+  assert.deepEqual(summary.high, [a]);
+  assert.equal(daily(state, 1).rows.length, 1);
+});
+test("device comparisons limit matches to the same HA IP and 15 minute window", () => {
+  const ip = "2001:db8::1",
+    e = { ip, agent: "Chrome", source: "Home Assistant log", time: 1000 };
+  const match = deviceEvidence(
+    [
+      e,
+      { ...e, time: 902000 },
+      { ...e, source: "Trusted log forwarder" },
+      { ...e, ip: "::2" },
+    ],
+    ip,
+    1000,
+    "2001:0db8:0:0::1",
+    901000,
+  );
+  assert.equal(match.count, 2);
+  assert.equal(match.nearby.length, 1);
+  assert.equal(match.same, true);
+  assert.equal(match.gap, 15);
+  assert.equal(canonical("device.local"), null);
+  assert.equal(canonical("127.1"), null);
+  assert.equal(deviceEvidence([e], ip, null, "", null).gap, null);
+});
+test("network groups count distinct sources, separate bans and handle IPv6", () => {
+  const rows = [
+    { ip: "192.0.2.1", score: 75 },
+    { ip: "192.0.2.1", ban: true },
+    { ip: "192.0.2.2", asn: 64500, org: "Example" },
+  ];
+  assert.equal(prefix("2001:db8:abcd:123::1"), "2001:db8:abcd::/48");
+  const [net] = groupSources(rows, "prefix");
+  assert.equal(net.ips.size, 2);
+  assert.equal(net.high, 1);
+  assert.equal(net.bans, 1);
+  assert.equal(net.attempts, 2);
+  assert.equal(groupSources(rows, "asn").length, 2);
+  assert.equal(groupSources(rows, "provider").length, 2);
+});
+test("timeline handles simultaneous and sparse records and marks incident starts once", () => {
+  const e = { time: 1, incident: 1, score: 80 };
+  const bins = timeBins([e, e, { time: 100, ban: true }], 36, new Set([1]));
+  assert.equal(bins[0].incidents, 1);
+  const keys = bookmarkKeys([
+    { time: 7, ban: true, ip: "192.0.2.1" },
+    { time: 7, ban: true, ip: "192.0.2.2" },
+    { time: 7, id: 1 },
+  ]);
+  assert.equal(new Set(keys).size, 3);
+  assert.ok(keys.every((k) => !k.includes("192.0.2.")));
+  assert.equal(bins[0].high, 2);
+  assert.equal(bins[35].first, 2);
+  assert.equal(bins[35].bans, 1);
+  assert.equal(timeBins([e, e], 36, new Set()).length, 1);
+});
+test("reputation deduplicates cached provider checks, omits sensitive fields and expires old signals", () => {
+  const store = database(":memory:"),
+    ip = "8.8.8.8",
+    at = Date.now();
+  try {
+    const r = {
+      AbuseIPDB: { at, abuse: 0, reports: 0, host: "private.invalid" },
+    };
+    store.remember(ip, r);
+    store.remember(ip, r);
+    store.remember("192.0.2.1", r);
+    store.remember(ip, { AbuseIPDB: { at: at - 1000, abuse: 93 } });
+    store.remember(ip, { AbuseIPDB: { at: 1, abuse: 90 } });
+    const rows = store.reputation(ip);
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0].score, undefined);
+    assert.equal(rows[0].host, undefined);
+    const series = reputation(
+      [{ observations: r }],
+      { review: { AbuseIPDB: { evidence: r.AbuseIPDB } } },
+      rows,
+    );
+    assert.equal(series.length, 2);
+    assert.equal(series[0].score, 0);
+    assert.equal(series[1].score, 93);
+    store.purge();
+    assert.equal(
+      store.db.prepare("SELECT count(*) n FROM reputation").get().n,
+      2,
+    );
+    assert.equal(store.sensors().failed_logins, 0);
+  } finally {
+    store.db.close();
+  }
+});
 test("map counts unique IPs and keeps distinct ban and login details through zoom", () => {
   const ip = "192.0.2.1",
     ban = { ip, ban: true, x: 39 },

@@ -1,0 +1,625 @@
+/* Command center and source workspace inherit the active HA palette. */
+.command,
+.commandScene,
+.opsStats,
+.workspaceGrid,
+.opsFacts {
+  display: grid;
+  min-width: 0;
+  gap: var(--gap);
+}
+.command {
+  grid-template-columns: minmax(0, 1fr);
+}
+.commandScene,
+.workspaceGrid {
+  grid-template-columns: minmax(0, 1.75fr) minmax(310px, 1fr);
+}
+.workspaceGrid {
+  grid-template-columns: minmax(275px, 0.72fr) minmax(0, 1.5fr);
+  align-items: start;
+  margin-bottom: var(--gap);
+}
+.workspaceWide {
+  grid-column: 1/-1;
+}
+.commandBar,
+.opsHead,
+.opsLinks,
+.opsPages,
+.mapChoice,
+.deviceInputs,
+.watchAlert,
+.opsCard h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.commandBar,
+.opsHead,
+.opsPages {
+  justify-content: space-between;
+}
+.opsLinks,
+.opsHead {
+  gap: 8px;
+}
+.commandBar time {
+  font:
+    13px "JetBrains Mono",
+    monospace;
+  color: var(--subtle);
+  margin-left: 6px;
+}
+.commandBar > .opsHead > svg,
+.opsCard h3 svg {
+  color: var(--accent);
+}
+.opsCard {
+  padding: 20px;
+  overflow-wrap: anywhere;
+}
+.opsCard small,
+.opsStat small,
+.opsCard p,
+.opsCard time {
+  color: var(--subtle);
+}
+.opsCard p {
+  font-size: 13px;
+  line-height: 1.6;
+}
+.opsCard h3 {
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+}
+.opsCard select,
+.commandBar select {
+  max-width: 100%;
+  font-size: 12px;
+}
+.opsStats {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+}
+.opsStat {
+  padding: 16px 18px;
+  background:
+    linear-gradient(120deg, var(--touch), transparent 80%), var(--card);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  display: grid;
+  gap: 6px;
+}
+.opsStat span {
+  color: var(--subtle);
+  font-weight: 580;
+  font-size: 13px;
+}
+.opsStat strong {
+  font-size: clamp(25px, 2vw, 40px);
+  letter-spacing: -1px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  animation: counterIn 0.38s ease-out;
+}
+.opsStat:first-child strong {
+  color: var(--accent);
+}
+.alertStat,
+.watchAlert {
+  background: color-mix(in srgb, #ff4949 11%, var(--card));
+  border: 1px solid #ff58589c;
+}
+.watchAlert {
+  padding: 12px;
+  border-radius: 12px;
+}
+.opsStat.alertStat strong {
+  color: #fc5353;
+}
+.commandMap {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.commandMap .world {
+  flex: 1;
+}
+.commandMap .atlas {
+  min-height: clamp(370px, 46vh, 660px);
+}
+.commandMap .world header {
+  padding: 12px 15px;
+  min-height: 52px;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.commandMap .mapHint {
+  display: none;
+}
+.mapChoice {
+  gap: 4px;
+  width: fit-content;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+}
+.mapChoice button,
+.globeSwitch {
+  padding: 6px 12px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 580;
+}
+.mapChoice [aria-pressed="true"],
+.globeSwitch[aria-pressed="true"] {
+  background: var(--touch);
+  color: var(--accent);
+}
+.world .legend {
+  flex-wrap: wrap;
+}
+.atlas.sphere {
+  background-color: #06132a !important;
+  background-image:
+    radial-gradient(ellipse at 50% 48%, #16486299, transparent 68%),
+    radial-gradient(#a8ddff50 0.7px, transparent 0.9px),
+    radial-gradient(#e9f8ff40 0.8px, transparent 1px) !important;
+  background-size:
+    100% 100%,
+    67px 59px,
+    113px 131px !important;
+}
+.atmosphere {
+  filter: drop-shadow(0 0 9px #17c8ff7d);
+}
+.heatCells {
+  animation: heatGlow 3s ease-in-out infinite alternate;
+}
+.thermal .pin:not(.clusterPin) {
+  opacity: 0.85;
+}
+.watchList button:not(.btn),
+.sourceChoice,
+.netLine > button {
+  display: flex;
+  width: 100%;
+  padding: 12px 6px;
+  gap: 12px;
+  justify-content: start;
+  align-items: center;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.watchList button:disabled,
+.netLine > button:disabled {
+  opacity: 1;
+}
+.watchList button > span:first-of-type,
+.sourceChoice span,
+.netLine button > span {
+  flex: 1;
+  min-width: 0;
+}
+.watchList small,
+.sourceChoice small,
+.netLine small {
+  display: block;
+  line-height: 1.45;
+  margin-top: 4px;
+}
+.watchList b,
+.sourceChoice code,
+.netLine b {
+  font-size: 13px;
+}
+.watchList .opsHead {
+  margin-bottom: 14px;
+}
+.watchList button:not(:disabled):hover,
+.sourceChoice:hover,
+.sourceChoice[aria-pressed="true"],
+.netLine > button:hover {
+  background: var(--touch);
+}
+.quietScene {
+  min-height: 230px;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 20px;
+  text-align: center;
+  color: var(--subtle);
+}
+.quietScene > svg {
+  width: 38px;
+  height: 38px;
+  color: var(--accent);
+}
+.briefNumbers {
+  font-size: 16px;
+  font-weight: 550;
+}
+.briefNumbers strong {
+  font-size: 30px;
+  letter-spacing: -1px;
+  margin-right: 6px;
+}
+.briefAdvice {
+  display: grid;
+  gap: 7px;
+  padding: 14px;
+  background: var(--touch);
+  border-left: 3px solid var(--accent);
+  line-height: 1.55;
+  border-radius: 0 8px 8px 0;
+  margin-bottom: 16px;
+}
+main > .briefing {
+  margin-bottom: var(--gap);
+}
+.trendCard {
+  display: flex;
+  flex-direction: column;
+}
+.hourBins {
+  display: flex;
+  align-items: end;
+  gap: 4px;
+  height: 190px;
+  flex: auto;
+  margin: 15px 0 10px;
+  background: repeating-linear-gradient(
+    0deg,
+    var(--line) 0 1px,
+    transparent 1px 25%
+  );
+}
+.hourBins button {
+  flex: 1;
+  border-radius: 4px 4px 0 0;
+  background: linear-gradient(
+    var(--accent),
+    color-mix(in srgb, var(--accent) 40%, var(--card))
+  );
+  opacity: 0.94;
+  transition: height 0.45s ease-out;
+}
+.hourBins button:hover {
+  filter: brightness(1.22);
+}
+.netLine > button {
+  position: relative;
+}
+.netLine i {
+  height: 2px;
+  background: var(--accent);
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  border-radius: 2px;
+  transition: width 0.4s;
+}
+.netLine strong {
+  font-size: 12px;
+}
+.netMembers {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  max-height: 200px;
+  overflow: auto;
+  padding: 10px 0;
+}
+.netMembers button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.opsPages {
+  margin-top: 10px;
+  color: var(--subtle);
+  font-size: 12px;
+}
+.opsPages button {
+  width: 40px;
+  height: 36px;
+  background: var(--surface);
+  border-radius: 7px;
+}
+.sourcesList input {
+  width: 100%;
+  min-width: 0;
+}
+.sourceChoice code,
+.sourceProfile code {
+  overflow-wrap: anywhere;
+}
+.sourceProfile code {
+  font-size: 17px;
+}
+.opsFacts {
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+  margin: 14px 0;
+}
+.opsFacts span {
+  background: var(--surface);
+  border-radius: 10px;
+  padding: 13px;
+  font-size: 12px;
+  color: var(--subtle);
+}
+.opsFacts b {
+  display: block;
+  margin-top: 6px;
+  color: var(--ink);
+  font-size: 14px;
+}
+.evidenceLine {
+  display: grid;
+  grid-template-columns: minmax(70px, 1fr) 1.6fr auto;
+  gap: 10px;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  padding: 12px 0;
+  font-size: 13px;
+}
+.evidenceLine meter {
+  display: block;
+  width: 100%;
+  max-width: 165px;
+}
+.deviceInputs {
+  align-items: end;
+  margin-bottom: 12px;
+}
+.deviceInputs label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.deviceInputs input {
+  max-width: 100%;
+  min-width: 0;
+}
+.matchRef {
+  display: block;
+  margin-top: 18px;
+}
+.onWall > aside,
+.onWall > main > :not(.wallDisplay),
+.onWall > .shade {
+  display: none;
+}
+.wallDisplay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  overflow: auto;
+  background: var(--bg);
+  color: var(--ink);
+  padding: clamp(14px, 2vw, 40px);
+  display: flex;
+  flex-direction: column;
+  align-content: start;
+}
+.command {
+  --banPin: #ad72ff;
+}
+.mapChoice select {
+  font-size: 12px;
+  padding: 5px;
+}
+.wallDisplay .commandScene {
+  flex: 1;
+  align-self: stretch;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.wallDisplay .commandMap {
+  grid-column: 1/-1;
+}
+.wallDisplay .mapSurface {
+  pointer-events: none;
+}
+.wallDisplay .world .atlas {
+  min-height: 40vh;
+}
+.wallDisplay .commandBar strong,
+.wallDisplay h2 {
+  font-size: clamp(18px, 1.5vw, 35px);
+}
+.wallDisplay .opsCard,
+.wallDisplay .opsCard p,
+.wallDisplay .opsCard b {
+  font-size: clamp(15px, 1.15vw, 25px);
+}
+.wallDisplay .opsCard small {
+  font-size: clamp(12px, 1vw, 19px);
+}
+.wallDisplay .opsHead {
+  justify-content: start;
+  gap: 14px;
+}
+.timeBuckets {
+  display: flex;
+  align-items: stretch;
+  gap: 3px;
+  height: 58px;
+  margin: 13px 0 6px;
+}
+.timeBuckets button {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: end;
+  background: transparent;
+  border-radius: 4px;
+  padding: 13px 0 0;
+}
+.timeBuckets button span {
+  width: 100%;
+  border-radius: 3px 3px 0 0;
+  opacity: 0.63;
+}
+.timeBuckets button strong {
+  width: 6px;
+  height: 6px;
+  transform: rotate(45deg);
+  position: absolute;
+  top: 4px;
+  background: var(--ink);
+}
+.timeBuckets button:is([aria-pressed="true"], :hover) span {
+  opacity: 1;
+  box-shadow: 0 0 9px var(--touch);
+}
+.timeBuckets button[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--ink);
+}
+.replayChart small {
+  color: var(--subtle);
+}
+.replayChart select {
+  padding: 5px 8px;
+  max-width: min(225px, 100%);
+}
+.replayChart .opsLinks {
+  max-width: 100%;
+}
+.commandScene,
+.workspaceGrid,
+.sourceProfile,
+.replay,
+.opsCard,
+.panel[open] {
+  animation: surfaceIn 0.28s ease-out;
+}
+.replayFocus time {
+  animation: counterIn 0.28s ease-out;
+}
+@keyframes heatGlow {
+  from {
+    opacity: 0.65;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes surfaceIn {
+  from {
+    opacity: 0.45;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes counterIn {
+  from {
+    opacity: 0.4;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (max-width: 1180px) {
+  .opsStat {
+    padding: 12px;
+  }
+  .commandScene,
+  .workspaceGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .watchList button:not(.btn) {
+    padding-block: 8px;
+  }
+  .commandMap .atlas {
+    min-height: 390px;
+  }
+  .opsStats {
+    gap: 7px;
+  }
+}
+@media (max-width: 760px) {
+  .wallDisplay .commandScene {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .opsStats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .opsStat:first-child {
+    grid-column: 1/-1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .opsStat strong {
+    font-size: 23px;
+  }
+  .opsStat small {
+    font-size: 11px;
+  }
+  .commandMap .atlas {
+    min-height: 255px;
+  }
+  .commandMap .sphere {
+    min-height: 320px;
+  }
+  .opsCard {
+    padding: 14px;
+  }
+  .timeBuckets {
+    gap: 2px;
+  }
+  .evidenceLine {
+    grid-template-columns: 1fr 1.2fr;
+  }
+  .evidenceLine time {
+    grid-column: 1/-1;
+  }
+  .opsCard input {
+    max-width: 100%;
+  }
+  .deviceInputs label {
+    width: 100%;
+  }
+  .commandBar button,
+  .opsLinks button {
+    font-size: 12px;
+    padding: 8px;
+  }
+  .opsCard .opsHead {
+    flex-wrap: wrap;
+  }
+  .mapReadout .mapHint {
+    display: none;
+  }
+  .commandBar .opsLinks {
+    gap: 5px;
+  }
+  .opsStat span {
+    font-size: 12px;
+  }
+  .sourceProfile code {
+    font-size: 14px;
+  }
+  .world .row {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .world header {
+    flex-wrap: wrap;
+    height: auto;
+    gap: 6px;
+  }
+}

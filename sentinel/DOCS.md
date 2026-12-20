@@ -123,6 +123,23 @@ Only public unicast addresses qualify for lookups. Remote queries disclose the a
 
 [Restart Home Assistant to apply a native ban removal](https://www.home-assistant.io/integrations/http/#ip-filtering-and-banning). The displayed list follows the file and may change before the ban is released from memory. Without the companion, manually remove only the selected entry and restart Home Assistant. Any separate Sentinel proxy block needs **Blocklist → Unblock → Confirm**. Unbanning does not trust an IP, change detection thresholds or remove incident history.
 
+## Command Center
+
+Update the **HA Sentinel app** through Home Assistant Apps. The companion release keeps the versions aligned. The new views run in the app. Existing HA and Midnight theme choices remain in effect. The Home Assistant theme is the default on new devices.
+
+- **Map and latest sources.** Auto shows attempts over the last 24 hours. With no recent attempts it shows dated public ban reviews when available. Use the source selector to pin either layer. Live counters remain independent. The threat score covers the last hour of unresolved activity. Open incidents and current blocks can predate the selected period.
+- **Globe.** Stop the rotation or drag to set the viewing angle. Only the visible hemisphere contributes to its pin count. Flat map includes all geolocated sources. Arcs illustrate approximate origin and the optional configured destination. They do not reconstruct network routes. Ban markers have no attack arcs. Heat intensity reflects record volume. Reduce motion disables rotation, animated zoom and pulses. Replay can still step between records.
+- **Wall display.** Cycle between the map, trends and the briefing at 10, 20, 30 or 60 seconds per view. Pause or use the arrows to take control. Exit with Escape or **Exit display**. If the host blocks browser fullscreen, the display fills the app area. Wall display hides source addresses and the home marker, but geography, network labels and counts remain visible. Keep the admin session on a trusted screen.
+- **Daily briefing.** Command Center and Reports show failures, new sources, current unresolved alerts, bans and recommended checks. Today runs from local midnight to now. The preceding day comparison covers a complete local day. The selector includes the last six days. First seen means absent from earlier loaded history. The dashboard limit and retention can hide prior activity. The briefing is generated locally when viewed and sends no messages.
+
+### IP investigation workspace
+
+Open **IP Intelligence**, choose a source, or select **Compare device activity** under a reviewed ban. Network intelligence groups the loaded attempts and current reviewed bans by ASN, provider or IPv4 /24 and IPv6 /48 range. Expand a group to choose a source. The ranges are browsing shortcuts and can contain many unrelated subscribers.
+
+**Reputation history.** Selecting a source reads retained attempts and local evidence. New checks preserve numeric and boolean verdicts from AbuseIPDB, VirusTotal, GreyNoise and Tor in the local database. The history request returns up to 500 recent stored checks per IP and the view also includes observations still attached to retained events and the current review. Cache hits with the same provider timestamp count once. History follows configured retention. Previously overwritten checks cannot be recovered. Provider tests and opening this view do not create new history.
+
+**Device comparison.** Sentinel shows matching Home Assistant warning counts, recognized client names, nearby failures within 15 minutes on either side of the selected event or ban, and prior false-positive cases when available. Compare the address with a session you recognize in **Profile > Security**. Enter its last-used IP and optionally its local timestamp. These inputs stay in the open view and clear on navigation. A matching address and time are clues only. Client names can be generic or spoofed, IPs can be shared, and a last-used time may be much newer than the ban. Sentinel never trusts or unbans an address from a match.
+
 ## Historical attack map
 
 Open **Attack Map > Historical replay**. The replay starts with all loaded dates, independent of the Overview period. Choose **Login attempts only** or **HA bans only** to isolate one source. **From** and **Through** include both dates in the browser's local time. **All history** resets both filters.
@@ -132,6 +149,12 @@ Open **Attack Map > Historical replay**. The replay starts with all loaded dates
 - A ban does not establish the time or number of earlier login attempts. Location, network and reputation reflect the saved lookups and may have changed since the ban. Locations are approximate. A public IP alone cannot identify a device.
 - The snapshot includes up to the latest 25,000 loaded attempts plus dated reviews for public IPs still on the HA ban list. Review bans under **Blocklist** first. Undated reviews are counted separately. Records without coordinates stay on the timeline without a pin. Saved GeoLite2 coordinates take precedence over saved IPinfo coordinates.
 - Incoming records do not move the timeline. Switch to **Event map** and reopen **Historical replay** to reload the snapshot. Playback makes no provider requests and changes no bans, alerts or dashboard counts.
+
+### Navigate the timeline
+
+The histogram groups activity by equal time intervals. Bar height uses a square-root scale to keep quieter intervals visible. A diamond marks the first visible record of a loaded incident within the selection. Choose a bar to jump to the first such incident or the first record in the interval. In Globe mode, **Follow replay** centers each located record. Dragging the globe releases the camera.
+
+**Bookmark** stores up to 80 local positions in this browser, separately for demo and live data. Each stores a timestamp and event ID or a same-time ban position. No IPs or provider responses are saved in bookmarks. Only positions matching the selected history appear. Remove a bookmark with the star or clear the app's browser data to remove all local preferences. Recheck the selected source when multiple bans share a timestamp and the underlying list changes.
 
 ### Inspect a map cluster
 
