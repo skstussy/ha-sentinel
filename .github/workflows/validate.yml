@@ -1,0 +1,55 @@
+name: Validate
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  dashboard:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sentinel
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run ui
+  companion:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: python -m pip install homeassistant==2026.12.2 home-assistant-frontend==20261125.5
+      - run: python tests/ha_smoke.py
+      - run: python tools/release.py
+  containers:
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t ha-sentinel:check sentinel
+      - name: Test isolated container startup
+        run: |
+          docker run -d --name sentinel --user node --read-only --tmpfs /data:uid=1000,gid=1000 -p 127.0.0.1:8099:8099 -e DEMO=true -e ADMIN_PASSWORD="$(openssl rand -hex 32)" ha-sentinel:check
+          curl --retry 12 --retry-connrefused --retry-delay 2 -fsS http://127.0.0.1:8099/ | grep 'HA Sentinel'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8099/api/state)" = 401
+  hassfest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: home-assistant/actions/hassfest@master
+  hacs:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: hacs/action@main
+        with:
+          category: integration

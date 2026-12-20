@@ -1,0 +1,164 @@
+# Installation and operations
+
+## Home Assistant OS
+
+1. Copy the contents of the `sentinel` directory into `/addons/ha_sentinel/` on the Home Assistant host. Include the Dockerfile, lockfile, config, source and public assets. Exclude node_modules, dist, local data and secrets. The local installation builds its image, so it needs internet access during installation.
+2. In **Settings → Apps** (formerly Add-ons), open the store, check for updates and install **HA Sentinel** from the local apps section. Start it and enable the sidebar. Supported architectures are amd64 and aarch64.
+3. Open the app as an administrator and verify **Demo mode**. Review the synthetic activity. This mode uses memory only, regardless of the contents of /data.
+4. To enable live capture, merge the following into your existing Home Assistant configuration. Avoid duplicate YAML keys. Check the configuration before restarting Home Assistant.
+
+```yaml
+system_log:
+  fire_event: true
+http:
+  ip_ban_enabled: true
+  login_attempts_threshold: -1
+```
+
+The example leaves Home Assistant automatic bans disabled. Preserve an existing intentional threshold if appropriate. The HTTP ban middleware generates invalid-authentication warnings. The system log integration must publish them on the event bus. Do not raise the logger threshold for `homeassistant.components.http.ban` above WARNING. Other consumers of the HA event bus can see raw log events, including URLs, so limit access to the bus and Home Assistant logs.
+
+5. Set the app option `demo` to false and restart the app. The live database resides in `/data/sentinel.db`. Returning to demo leaves the live database untouched. The app uses Supervisor credentials, keeps the Ingress port private and requires the Supervisor source address and administrator group header. Older Supervisor releases without the group header will fail closed.
+6. Check **Settings → stream**. A subscription confirms transport only. On a controlled local installation, confirm one known invalid authentication warning appears in the Home Assistant log and one matching event appears in Sentinel. Check the remote IP before enabling any enforcement. If your existing HA login threshold is low, use an existing warning from a newly occurring failure and avoid creating additional failures.
+7. Set an approximate destination under **Settings** to enable the home marker and incoming arcs. Choose a regional center. Coordinates are local and are never needed for provider queries.
+
+The app reads `/homeassistant/ip_bans.yaml` and optional databases in `/share` through read-only mounts. Those mounts grant filesystem visibility into the corresponding directories. The app does not edit HA configuration, restart Home Assistant or remove native bans. HA API access through Supervisor is privileged. Install only code you trust and restrict access to backups.
+
+## Standalone Docker
+
+Copy `.env.example` to `.env` alongside compose.yaml. Set a unique random `ADMIN_PASSWORD` of at least 16 characters, including for the container demo. Protect the file with local permissions. Start with `docker compose up -d --build` and open [the dashboard](http://127.0.0.1:8099). Compose binds only to loopback and runs as the node user. An empty named volume inherits /data ownership from the image. For an existing bind mount ensure write access for the container user.
+
+For live operation set `DEMO=false`, `HA_URL` to the Home Assistant base URL without /api, and `HA_TOKEN` to a dedicated long-lived access token with permission to subscribe and perform your selected actions. Recreate the service with `docker compose up -d`. Use HTTPS for traffic outside a trusted local network. The WebSocket endpoint derives from HA_URL. Avoid putting credentials in URLs. Never expose the dashboard port directly to the internet. Terminate TLS at a trusted reverse proxy and enable `COOKIE_SECURE=true` when using HTTPS. Admin sessions reside in memory for eight hours. Sign out under Settings. Six failed attempts per client within five minutes suspend further sign-in attempts for that window.
+
+For standalone native-ban visibility, mount the HA config directory read-only and provide the absolute container path in `HA_BAN_FILE`. Omit the mount if it is unnecessary. Offline standalone operation can also use a trusted metadata forwarder without HA credentials. Run without Docker using `npm ci`, `npm run build` and `node --env-file=../.env server.mjs` from the sentinel directory. Local node defaults to ./data. Store sensitive data outside any synchronized folder by setting `DATA_DIR` to a private path. Keep demo and live servers on separate ports if running simultaneously.
+
+## What Home Assistant actually supplies
+
+Sentinel subscribes to `system_log_event` over WebSocket. It accepts the HTTP ban logger's invalid authentication warning, including both mobile and browser clients when that logger records the request. It does not infer a successful compromise. Stale tokens or broken clients can also generate these warnings. There is no backlog import. Failures during downtime or a stream interruption may be missed. A reconnect is attempted after 15 seconds. The logger text may change with Home Assistant versions.
+
+Only the validated network address, a recognized endpoint family and a recognized user agent family are extracted. The authentication method is inferred from the endpoint. Query strings, raw paths, passwords, headers, credentials and original messages are discarded. Home Assistant's standard warning does not supply the attempted user or confirm that a requested endpoint is invalid. Those fields stay unavailable unless a trusted metadata source supplies them.
+
+An optional standalone forwarder can POST a JSON object to `/ingest` with an `X-Sentinel-Key` matching a separate random `INGEST_KEY` of at least 32 characters. Only send failed authentication metadata. Accepted fields are `ip` (required), `user` (short account identifier), `method` (Web login, WebSocket, Token exchange, Authorization, REST API, HTTP or Unknown), and `invalid` (boolean indicating a confirmed invalid path). Additional fields are rejected. Do not forward passwords, tokens or raw logs. Keep this route on a secured internal network. Do not feed the same event through both paths. Sentinel timestamps events when received.
+
+## Proxy enforcement and rollback
+
+Home Assistant resolves forwarded IPs before writing its log. Configure HA's `http.use_x_forwarded_for` and `http.trusted_proxies` only for actual reverse proxies and have the outermost proxy overwrite client-supplied forwarding headers. Sentinel cannot repair a spoofed source already written by HA. For the standalone dashboard set `TRUSTED_PROXIES` to a comma-separated list of the exact proxy IPs or CIDRs. Forwarded hops are accepted only from trusted peers, from right to left. The Ingress gateway is separate. Never trust all networks.
+
+Native bans are displayed from HA's file. Home Assistant loads that file on startup. For a native unblock follow [the HTTP integration recovery instructions](https://www.home-assistant.io/integrations/http/). Sentinel never edits that file. Its own policies operate through a reverse proxy's authorization subrequest. Direct HA traffic bypasses these policies. They do not disconnect existing sessions. There is no automatic blocking.
+
+1. Preserve a direct local recovery connection outside the proxied entry point. Configure `PROTECTED_NETWORKS` with all administrator public egress addresses, trusted recovery networks and proxy addresses. Include IPv6 as applicable. Update dynamic addresses before blocking. Configure a random `PROXY_KEY` of at least 32 characters. The app options use the same names in lowercase. Restart Sentinel. Private, reserved, trusted proxy, current visible client and protected addresses cannot be blocked. Ingress may hide the administrator's public IP, so explicitly protect it.
+2. Configure your reverse proxy to send a private GET subrequest to `/check` for each **new** request. Supply `X-Sentinel-Key` and overwrite `X-Sentinel-IP` with the verified client address. Use the Sentinel service address reachable from that proxy, never a public URL. The add-on's internal hostname depends on the repository prefix. Keep the proxy key in a private configuration file. Example for an NGINX instance on the same host as standalone Compose follows. Merge the directive into the existing HA location without changing its WebSocket support.
+
+```nginx
+location = /_sentinel {
+    internal;
+    proxy_pass http://127.0.0.1:8099/check;
+    proxy_method GET;
+    proxy_pass_request_body off;
+    proxy_set_header Content-Length "";
+    proxy_set_header X-Sentinel-Key "REPLACE_WITH_PRIVATE_PROXY_KEY";
+    proxy_set_header X-Sentinel-IP $remote_addr;
+}
+
+# In the existing protected Home Assistant location
+# auth_request /_sentinel;
+```
+
+3. Verify a 204 response for a permitted source before activating the directive. A 403 denies blocked or invalid sources. A missing or incorrect key returns 401. NGINX auth_request may deny access if Sentinel goes offline. Exclude the recovery path and confirm local access first. Check the last authenticated proxy request in Blocklist. This shows contact only and cannot prove every traffic path is protected.
+4. Investigate a source, select **Block IP**, choose a duration and confirm. Test from a separate authorized client. **Blocklist → Unblock → Confirm** reverses the policy. Temporary decisions expire on the next check even before periodic cleanup. To recover from a broken proxy configuration, remove the auth_request directive through the alternate management path, validate NGINX configuration and reload. Trust entries suppress Sentinel alerts and exclude that IP from the current score. They do not bypass HA authentication or native bans.
+
+## Intelligence and privacy
+
+External lookups are off by default. In Settings enable only providers whose disclosure rules, quotas and licenses you accept. Home Assistant app credential names are shown in parentheses. Enter secrets in app options or server environment only. Restart after changing credentials. No attempted user, endpoint, home coordinates or HA credential is sent to intelligence providers.
+
+| Provider | Configuration and available evidence |
+| --- | --- |
+| GeoLite2 | Mount licensed GeoLite2-City.mmdb and/or GeoLite2-ASN.mmdb in /share or set GEOLITE_CITY and GEOLITE_ASN. Local only. Update the files and restart to reload. |
+| AbuseIPDB | ABUSEIPDB_KEY (abuseipdb). Confidence, report count, ISP, usage type and Tor signal. |
+| IPinfo | IPINFO_TOKEN (ipinfo). Uses the authenticated legacy JSON endpoint. Location, ASN and privacy fields depend on plan access. |
+| VirusTotal | VIRUSTOTAL_KEY (virustotal). Malicious engine count, tags and ASN when present. |
+| GreyNoise | GREYNOISE_KEY (greynoise). Community classification and network name. |
+| Tor | Downloads a bulk exit list from the Tor Project without transmitting individual source addresses. |
+| RDAP | Uses IANA bootstrap data and HTTPS registry queries for network registration names. |
+| Reverse DNS | Asks the system-configured DNS resolver for the address's PTR record. |
+
+Only public unicast sources qualify. Remote queries disclose the source IP to the selected service except for the bulk list. No active remote probing or application telemetry is used. Successful lookups are held in a bounded memory cache for 24 hours, one hour for Tor. Requests are limited per minute to 4 for VirusTotal, 10 for AbuseIPDB and 20 for each other remote provider. Account-specific limits can be lower. Missing databases, rate limits, outages or unrecognized responses leave fields unavailable. Settings shows recent provider status. Events retain the intelligence available at ingestion. Disabling a provider stops new lookups and leaves retained records in place. Location is an approximate network origin. A provider tag is evidence from that provider, never proof of identity or wrongdoing.
+
+## Detection, sensors and alerts
+
+Each failed request is one event. The 10-minute count includes that attempt. Rules add points to a base of 10 and cap the total at 100. The highest-weight matching rule supplies the displayed classification. The malicious IP rule accepts either the configured abuse confidence level or at least two malicious engine verdicts. Password spraying needs distinct supplied usernames. Invalid endpoint detection requires explicit forwarder evidence. Rule names are hypotheses. Scores of 30, 60 and 80 start medium, high and critical. The current score is the highest unreviewed, undismissed, untrusted score in the past hour.
+
+Open **Notifications** to enable persistent notifications, a mobile service such as `mobile_app_your_phone` without the notify prefix, event publishing or state updates. Alerts share a five-minute per-source cooldown. An automation can listen for this trigger and inspect `trigger.event.data.ip`, `score`, `classification` and `event_id`.
+
+```yaml
+triggers:
+  - trigger: event
+    event_type: ha_sentinel_alert
+```
+
+Every 45 seconds, when enabled, Sentinel writes these states through the REST API.
+
+| Entity | Meaning |
+| --- | --- |
+| sensor.ha_sentinel_failed_logins | Retained attempt count |
+| sensor.ha_sentinel_unique_ips | Retained unique addresses |
+| sensor.ha_sentinel_threat_score | Highest active score |
+| sensor.ha_sentinel_blocked_ips | Unique native and Sentinel policies marked blocked |
+| sensor.ha_sentinel_last_attack | Timestamp of the most recent failure |
+| binary_sensor.ha_sentinel_active_attack | Active score meets the alert threshold |
+
+These are REST state-machine entries. They are republished after HA restarts while Sentinel is active. They have no entity-registry configuration or automatic availability tracking and may become stale when publishing stops. Check Settings for delivery errors and confirm the six values in Developer Tools.
+
+## Retention and audit
+
+The dashboard refreshes every six seconds. The selected period affects attempts, unique sources, map, timeline and rankings. Daily counts use a rolling 24 hours. Blocked IPs show current policies. The feed shows the latest record per source. The dashboard and searchable history load the latest 25,000 records. A warning appears if this limit is reached. The affected charts and period comparisons then describe that subset. The Reports retained totals, sensor counts, full archive and per-source drill-down use the database. Historical playback uses the selected interval and recorded attempts.
+
+Retention defaults to 90 days. Lowering it permanently removes older events, notes and audit entries. Policies survive event expiration. Reports shows the latest 200 administrative audit entries. JSON exports and the full NDJSON archive may contain sensitive network information. Protect them accordingly. Do not put credentials in notes. The database is local SQLite with WAL. Use encrypted host storage and protected backups. For a cold backup stop the service and copy the entire data directory including any journal files. Restore into an empty data directory with correct ownership and restart. Audit records are local and are not tamper-proof against a host administrator.
+
+## Interface references
+
+The adapter follows the [HA HTTP ban implementation](https://github.com/home-assistant/core/blob/dev/homeassistant/components/http/ban.py), [System Log event documentation](https://www.home-assistant.io/integrations/system_log/), [Supervisor Ingress checks](https://github.com/home-assistant/supervisor/blob/main/supervisor/api/ingress.py), [app communication](https://developers.home-assistant.io/docs/apps/communication/), [WebSocket API](https://developers.home-assistant.io/docs/api/websocket/) and [REST API](https://developers.home-assistant.io/docs/api/rest/). Recheck these interfaces when upgrading HA. Validate against your installed versions in a controlled environment before relying on monitoring or enforcement.
+
+## HACS companion
+
+Add https://github.com/skstussy/ha-sentinel as an Integration in HACS, download it, restart Core and add HA Sentinel from Devices & services. Alternatively extract the Companion archive into the HA configuration directory. The integration automatically registers its JavaScript resource. Reload any open dashboard after installation. The companion receives aggregate `ha_sentinel_snapshot` events only in live mode with the **HACS companion snapshots** toggle enabled. Enabling it supersedes legacy REST sensor publishing. If upgrading from REST-only publishing, switch it off, restart HA and then set up the integration to avoid duplicate entity IDs.
+
+The six base entities above are joined by eight sensors with the `sensor.ha_sentinel_` prefix and four indicators with the `binary_sensor.ha_sentinel_` prefix.
+
+| Sensors | Meaning |
+| --- | --- |
+| security_health | Configuration checks and recent successful operations, independent of threat level |
+| attacks_today, attacks_this_week | Since server midnight and rolling seven days |
+| top_country, last_attack_country | Leading reported country over seven days and latest country |
+| active_incidents | Open or investigating groups |
+| repeat_offenders, monitored_sources | Sources with three or more events and all distinct sources in seven days |
+
+The indicators are `brute_force_detected`, `new_country_detected`, `monitoring_online` and `critical_threat`. The first two cover unreviewed, untrusted-source alerts in the last hour. The last is on for scores of 80 or higher. After 120 seconds without a snapshot, the next 30-second check sets monitoring offline and marks the remaining entities unavailable. A server that cannot reach Home Assistant cannot deliver its own offline alert. Automate on monitoring_online turning off for independent detection.
+
+Add a manual Lovelace card using the following YAML. The other available types end in map, threat, events, countries, health and incidents. Existing dashboards must keep the default sensor IDs or set a matching prefix on the card. Aggregate cards contain no usernames, IPs, incident notes or home coordinates. The map displays coarse country averages from the ten leading networks by country. Locations and event summaries may be visible to HA users with access to these entities.
+
+```yaml
+type: custom:ha-sentinel-overview
+title: Home security
+```
+
+## Incidents, profiles and activity
+
+Sentinel groups failures by IP with a maximum gap of 30 minutes. Three failures or a score of at least 60 qualify a group. The list displays the latest 1,000 qualifying groups. A resolved or false-positive group marks its events reviewed or dismissed. A new failure after closure starts a separate group. Reopening does not undo the individual reviews. The last 100 status updates are kept while the group has retained events. The assignee is a free-text label and grants no permission. IP comparisons use the latest record per source. Manual intelligence refresh rechecks enabled providers for the latest source event and may consume quota. Provider usage counts are process-local. Upstream billing and quota resets must be checked with the provider.
+
+The health score awards 30 for a connected stream, 20 for observed HA delivery since startup, 10 each for enabled rules, alert routing, protected networks, a recent encrypted backup and a recent proxy check. This checklist cannot verify coverage of the entire house. Click the score for current recommendations. The Activity Log combines selected operational transitions with the last 200 administrative audit entries.
+
+## Notification actions and schedules
+
+Enter the path to the authenticated Sentinel dashboard or its HTTPS URL under Notifications to add Investigate, Dismiss and Request block buttons. The path must support query parameters on the same-origin parent page or app. Verify links on the receiving device. The URI includes only a local event ID and requested operation. Each action opens the app. Dismiss and block require administrator confirmation. Mobile notification messages themselves include the source IP. Avoid displaying them on a public lock screen.
+
+Quiet hours use the server clock and can span midnight. Escalation lets a critical alert supersede a lower alert during cooldown and bypass quiet hours. Automation events are independent of mobile quiet hours. Daily and weekly summaries are sent on the first eligible check and then at 24-hour or seven-day intervals. Connection loss and block expiry notifications are optional. Dashboard privacy settings affect screen rendering only. They do not redact stored records, notifications or downloaded files.
+
+## Encrypted backup and recovery
+
+Supply a separate, randomly generated `BACKUP_KEY` (app option `backup_key`) of at least 24 characters. Keep an independent offline copy of the key. Live mode creates a local encrypted SQLite snapshot at startup and every 24 hours, keeping seven snapshots under data/backups. Manual backups count towards this limit. Protect the data folder. The original database remains unencrypted and the temporary SQLite snapshot exists briefly on local disk during backup. Copy encrypted files off the server for disaster recovery.
+
+To recover, stop the service and preserve a copy of the existing data folder. On a trusted machine running Node 24, supply BACKUP_KEY to the process through the environment, then run `node vault.mjs path/to/file.sentinel restored.db` from the sentinel directory. The tool verifies AES-256-GCM authentication before creating a new file, refuses to overwrite an existing file and checks SQLite integrity. Use the resulting file as sentinel.db in an empty data directory. Do not reuse old WAL files. Verify ownership, retention, protected networks, providers and policies before reconnecting the proxy. A backup contains the policies and configuration from its creation date.
+
+## Upgrades and rollback
+
+Stop the app and back up the full data directory before upgrading. Version 1.5 adds incident and scheduling tables on first live startup. Verify the Activity Log, stream status, HA sensor updates and an independently known source before enabling enforcement. To roll back, stop Sentinel, restore the previous image or code and its matching database backup, then recheck network policies. Do not install old code over a migrated database without a matching backup.

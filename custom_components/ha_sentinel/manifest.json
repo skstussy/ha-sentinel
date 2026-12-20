@@ -1,0 +1,14 @@
+{
+ "domain":"ha_sentinel",
+ "name":"HA Sentinel",
+ "codeowners":["@skstussy"],
+ "config_flow":true,
+ "dependencies":["frontend","http"],
+ "documentation":"https://github.com/skstussy/ha-sentinel",
+ "integration_type":"service",
+ "iot_class":"local_push",
+ "issue_tracker":"https://github.com/skstussy/ha-sentinel/issues",
+ "requirements":[],
+ "single_config_entry":true,
+ "version":"1.5.0"
+}

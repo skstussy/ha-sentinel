@@ -1,0 +1,9 @@
+*
+!*.mjs
+!src/
+!src/**
+!public/
+!public/**
+!index.html
+!package.json
+!package-lock.json

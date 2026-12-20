@@ -1,0 +1,313 @@
+import { saveBackup } from "./vault.mjs";
+import express from "express";
+import compression from "compression";
+import helmet from "helmet";
+import { readFileSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { randomBytes, createHash, timingSafeEqual } from "node:crypto";
+import { pathToFileURL } from "node:url";
+import { database } from "./store.mjs";
+import { client, ip, networks, matches, metadata } from "./security.mjs";
+const hash = (s) => createHash("sha256").update(s).digest();
+const ok = (a, b) =>
+  typeof a === "string" &&
+  !!a &&
+  typeof b === "string" &&
+  timingSafeEqual(hash(a), hash(b));
+export async function makeApp(env = process.env, args = process.argv) {
+  const addon = !!env.SUPERVISOR_TOKEN;
+  const opts = addon
+    ? JSON.parse(readFileSync("/data/options.json", "utf8"))
+    : {};
+  const demo = addon
+    ? opts.demo === true
+    : args.includes("--demo") || env.DEMO === "true";
+  const root = addon ? "/data" : env.DATA_DIR || "./data";
+  const secret = env.ADMIN_PASSWORD;
+  if (!demo && !addon && (!secret || secret.length < 16))
+    throw Error("Set ADMIN_PASSWORD to at least 16 characters.");
+  const proxies = networks(opts.trusted_proxies ?? env.TRUSTED_PROXIES);
+  const safe = networks(opts.protected_networks ?? env.PROTECTED_NETWORKS);
+  const key = opts.proxy_key || env.PROXY_KEY;
+  const enforcement = !demo && key?.length >= 32 && safe.length > 0;
+  if (!demo) mkdirSync(root, { recursive: true, mode: 0o700 });
+  const store = database(join(root, "sentinel.db"), {
+    demo,
+    enforcement,
+    protectedRanges: [...safe, ...proxies],
+  });
+  const health = new Proxy(
+    {
+      protected: demo || safe.length > 0,
+      received: demo,
+      connected: demo,
+      enforcement: !!enforcement,
+      session: addon ? "Ingress" : secret ? "Administrator" : "Local preview",
+    },
+    {
+      set(obj, k, value) {
+        if (
+          store.db.isOpen &&
+          obj[k] !== value &&
+          (k === "stream" ||
+            k === "backups" ||
+            (typeof value === "string" &&
+              /unavailable|failed|limit|error/i.test(value)))
+        )
+          store.audit("system", k, String(value));
+        obj[k] = value;
+        return true;
+      },
+    },
+  );
+  store.audit("system", demo ? "Simulation started" : "Service started");
+  const instance = randomBytes(12).toString("hex");
+  const live = demo
+    ? null
+    : await (await import("./home.mjs")).connect(store, health, env, opts);
+  const sessions = new Map(),
+    attempts = new Map();
+  const password = opts.backup_key || env.BACKUP_KEY;
+  let saving = false;
+  health.backups = !demo && password?.length >= 24 ? "Enabled" : "Disabled";
+  async function protect() {
+    if (saving || health.backups === "Disabled") return false;
+    saving = true;
+    try {
+      await saveBackup(store.db, root, password);
+      health.lastBackup = Date.now();
+      health.backups = "Daily · 7 retained";
+      store.audit("system", "encrypted backup");
+      return true;
+    } catch {
+      health.backups = "Backup failed";
+      return false;
+    } finally {
+      saving = false;
+    }
+  }
+  let nextCopy = 0;
+  function schedule() {
+    if (!demo && password?.length >= 24 && Date.now() >= nextCopy) {
+      nextCopy = Date.now() + 86400000;
+      protect();
+    }
+  }
+  const timer = setInterval(() => {
+    const expired = store.purge();
+    live?.expired(expired);
+    schedule();
+    for (const m of [sessions, attempts])
+      for (const [k, v] of m) if (v.until < Date.now()) m.delete(k);
+  }, 60000);
+  const sim = demo && setInterval(() => store.simulate(), 24000);
+  const app = express();
+  app.disable("x-powered-by");
+  app.use(compression());
+  app.use(
+    helmet({
+      frameguard: addon ? false : undefined,
+      crossOriginEmbedderPolicy: false,
+      contentSecurityPolicy: {
+        directives: {
+          "frame-ancestors": [addon ? "'self'" : "'none'"],
+          "upgrade-insecure-requests": null,
+        },
+      },
+    }),
+  );
+  app.use((req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    const remote = ip(req.socket.remoteAddress);
+    if (
+      demo &&
+      !addon &&
+      !secret &&
+      (!["127.0.0.1", "::1"].includes(remote) ||
+        !["localhost", "127.0.0.1", "[::1]"].includes(req.hostname))
+    )
+      return res.sendStatus(403);
+    req.peer = client(remote, req.get("x-forwarded-for"), proxies);
+    next();
+  });
+  app.get("/check", (req, res) => {
+    if (!enforcement || !ok(key, req.get("x-sentinel-key")))
+      return res.sendStatus(401);
+    const address = ip(req.get("x-sentinel-ip"));
+    if (!address) return res.sendStatus(403);
+    health.lastProxyCheck = Math.floor(Date.now() / 60000) * 60000;
+    const deny =
+      store.policy(address)?.status === "blocked" &&
+      !matches(address, [...safe, ...proxies]);
+    res.status(deny ? 403 : 204).end();
+  });
+  app.post("/ingest", express.json({ limit: "2kb" }), (req, res) => {
+    if (
+      !live ||
+      !(env.INGEST_KEY?.length >= 32) ||
+      !ok(env.INGEST_KEY, req.get("x-sentinel-key"))
+    )
+      return res.sendStatus(401);
+    const e = metadata(req.body);
+    if (!e) return res.sendStatus(400);
+    live.receive(e);
+    res.status(202).end();
+  });
+  app.use((req, res, next) => {
+    if (addon) {
+      if (
+        ip(req.socket.remoteAddress) !== "172.30.32.2" ||
+        !req.get("x-remote-user-groups")?.split(",").includes("system-admin")
+      )
+        return res.sendStatus(403);
+      req.actor = req.get("x-remote-user-id") || "supervisor";
+    }
+    if (req.method === "POST" && req.get("x-sentinel") !== "1")
+      return res.sendStatus(403);
+    next();
+  });
+  app.use(express.json({ limit: "10kb" }));
+  app.post("/api/login", (req, res) => {
+    if (addon || !secret || !req.peer) return res.sendStatus(403);
+    const current = attempts.get(req.peer);
+    const entry =
+      current?.until > Date.now()
+        ? current
+        : { count: 0, until: Date.now() + 300000 };
+    if (entry.count >= 6) return res.sendStatus(429);
+    if (!ok(secret, req.body?.password)) {
+      entry.count++;
+      attempts.set(req.peer, entry);
+      store.audit("system", "denied login", req.peer);
+      return res.sendStatus(401);
+    }
+    attempts.delete(req.peer);
+    const id = randomBytes(32).toString("hex");
+    sessions.set(hash(id).toString("hex"), { until: Date.now() + 8 * 3600000 });
+    store.audit("admin", "login", req.peer);
+    res
+      .cookie("sentinel", id, {
+        httpOnly: true,
+        sameSite: "strict",
+        secure: env.COOKIE_SECURE === "true",
+        maxAge: 8 * 3600000,
+      })
+      .json({});
+  });
+  app.use("/api", (req, res, next) => {
+    if (!addon && (!demo || secret)) {
+      const id = /(?:^|; *)sentinel=([a-f0-9]{64})(?:;|$)/.exec(
+        req.get("cookie"),
+      )?.[1];
+      if (!id || !(sessions.get(hash(id).toString("hex"))?.until > Date.now()))
+        return res.sendStatus(401);
+      req.sessionId = hash(id).toString("hex");
+    }
+    req.actor ??= demo ? "demo" : "admin";
+    next();
+  });
+  app.post("/api/logout", (req, res) => {
+    if (!req.sessionId) return res.sendStatus(403);
+    sessions.delete(req.sessionId);
+    store.audit(req.actor, "logout");
+    res.clearCookie("sentinel").json({});
+  });
+  const revisions = store.db.prepare("SELECT total_changes() n");
+  app.get("/api/state", (req, res) => {
+    const rev = hash(
+      JSON.stringify([
+        instance,
+        revisions.get().n,
+        health,
+        live?.native,
+        Math.floor(Date.now() / 60000),
+      ]),
+    ).toString("hex");
+    if (req.query.rev === rev) return res.json({ now: Date.now(), rev });
+    res.json({ ...store.state(health, live?.native), rev });
+  });
+  app.get("/api/source", (req, res) =>
+    res.json(store.source(ip(req.query.ip))),
+  );
+  app.get("/api/archive", async (req, res) => {
+    store.audit(req.actor, "export", "archive");
+    res.attachment("sentinel-" + (demo ? "demo-" : "") + "archive.ndjson");
+    for (const row of store.archive()) {
+      if (res.destroyed) break;
+      if (!res.write(JSON.stringify(row) + "\n"))
+        await new Promise((resolve) => {
+          function done() {
+            res.off("close", done);
+            res.off("drain", done);
+            resolve();
+          }
+          res.once("drain", done);
+          res.once("close", done);
+        });
+    }
+    res.end();
+  });
+  app.post("/api/action", async (req, res) => {
+    if (req.body?.action === "refresh") {
+      const address = ip(req.body.ip);
+      if (!live || !address || !(await live.refresh(address)))
+        return res
+          .status(400)
+          .json({ error: "No results. Check providers, public IP and quota." });
+      store.audit(req.actor, "refresh intelligence", address);
+      return res.json({ ok: true });
+    }
+    if (req.body?.action === "backup") {
+      if (!(await protect()))
+        return res
+          .status(400)
+          .json({ error: "Backup unavailable or already running." });
+      store.audit(req.actor, "requested backup");
+      return res.json({ ok: true });
+    }
+    const error = store.action(req.body || {}, req.actor, req.peer);
+    if (error) return res.status(400).json({ error });
+    res.json({ ok: true });
+  });
+  app.use(express.static("dist", { redirect: false }));
+  app.use((err, req, res, next) => {
+    if (res.headersSent) return next(err);
+    res
+      .status(err.status || 500)
+      .json({ error: "Could not complete request." });
+  });
+  store.purge();
+  schedule();
+  return {
+    app,
+    store,
+    demo,
+    addon,
+    close() {
+      clearInterval(timer);
+      clearInterval(sim);
+      live?.stop();
+      store.db.close();
+    },
+  };
+}
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  const { app, demo, addon, close } = await makeApp();
+  const host = addon ? "0.0.0.0" : process.env.HOST || "127.0.0.1";
+  const port = Number(process.env.PORT || 8099);
+  const server = app.listen(port, host, () =>
+    console.log(
+      "HA Sentinel " + (demo ? "demo" : "live") + " on " + host + ":" + port,
+    ),
+  );
+  for (const s of ["SIGINT", "SIGTERM"])
+    process.on(s, () =>
+      server.close(() => {
+        close();
+        process.exit();
+      }),
+    );
+}

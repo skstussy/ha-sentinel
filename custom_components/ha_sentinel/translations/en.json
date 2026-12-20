@@ -1,0 +1,1 @@
+{"config":{"step":{"user":{"title":"Connect HA Sentinel","description":"Enable HACS companion snapshots in the app's Notifications page. The sensors will become available after the first local snapshot."}},"abort":{"already_configured":"HA Sentinel is already configured."}}}

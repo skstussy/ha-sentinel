@@ -1,0 +1,17 @@
+services:
+  sentinel:
+    build: ./sentinel
+    user: node
+    init: true
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    ports:
+      - "127.0.0.1:8099:8099"
+    env_file: .env
+    volumes:
+      - sentinel-data:/data
+volumes:
+  sentinel-data:

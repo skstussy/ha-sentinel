@@ -1,0 +1,139 @@
+import { test, expect } from "@playwright/test";
+test.beforeEach(async ({ page }) => {
+  page.on("pageerror", (e) => {
+    throw e;
+  });
+  await page.goto("/");
+  await expect(page.locator(".metric")).toHaveCount(5);
+});
+test("standalone authenticated empty state, private metadata and logout", async ({
+  page: p,
+}) => {
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { once } = await import("node:events");
+  const { makeApp } = await import("../server.mjs");
+  const dir = mkdtempSync(join(tmpdir(), "sentinel-browser-"));
+  const env = {
+    ADMIN_PASSWORD: "test-only-password-1234",
+    INGEST_KEY: "z".repeat(32),
+    DATA_DIR: dir,
+  };
+  const backend = await makeApp(env, []);
+  const server = backend.app.listen(0, "127.0.0.1");
+  try {
+    await once(server, "listening");
+    const base = "http://127.0.0.1:" + server.address().port;
+    await p.goto(base);
+    await p.getByPlaceholder("Administrator password").fill(env.ADMIN_PASSWORD);
+    await p.getByText("Sign in").click();
+    await expect(p.locator(".feed")).toContainText("Waiting for events");
+    await expect(p.locator(".demo")).toHaveCount(0);
+    const result = await p.request.post(base + "/ingest", {
+      headers: { "X-Sentinel-Key": env.INGEST_KEY },
+      data: { ip: "fd00::4", method: "Web login", user: "home" },
+    });
+    expect(result.status()).toBe(202);
+    await p.getByTitle("Refresh data").click();
+    await p.locator(".feed .event").first().click();
+    await expect(p.locator(".panel")).toContainText("Unavailable");
+    await expect(p.locator(".panel")).toContainText("fd00::4");
+    await expect(p.getByText("Block IP")).toBeDisabled();
+    await p.keyboard.press("Escape");
+    await p.locator("nav").getByText("Settings").click();
+    await p.getByText("Sign out").click();
+    await expect(p.getByText("Sign in")).toBeVisible();
+  } finally {
+    server.close();
+    backend.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+test("drill down, notes, confirmation, temporary block and rollback", async ({
+  page: p,
+}) => {
+  await p.locator(".feed .event").first().click();
+  const panel = p.locator(".panel");
+  await expect(panel).toBeVisible();
+  await expect(panel.locator(".pin")).toHaveCount(1);
+  await panel.locator("textarea").fill("Reviewed by test");
+  await panel.getByText("Save note").click();
+  await expect(panel.getByText(/Reviewed by test/)).toBeVisible();
+  await panel.getByText("Review", { exact: true }).click();
+  await expect(panel.getByText(/Simulated · reviewed/)).toBeVisible();
+  await panel.getByText("Block IP").click();
+  await p.getByLabel("Block duration").selectOption("15");
+  await p.getByRole("button", { name: "Confirm", exact: true }).click();
+  await panel.getByText("Unblock").click();
+  await p.getByRole("button", { name: "Confirm", exact: true }).click();
+  await expect(panel.getByText("Block IP")).toBeVisible();
+  const file = p.waitForEvent("download");
+  await panel.getByTitle("Export incident").click();
+  expect((await file).suggestedFilename()).toMatch(/incident/);
+  await panel.getByText("View activity").click();
+  await expect(p.locator("table tbody tr").first()).toBeVisible();
+});
+test("map playback, zoom, marker, ranking, table filters and chart", async ({
+  page: p,
+}) => {
+  await p.getByTitle("Expand map").click();
+  await p.getByTitle("Country heatmap").click();
+  await p.locator(".play").click();
+  await expect(p.locator(".switch")).toHaveText("Go live");
+  await p.locator(".switch").click();
+  await p.getByTitle("Zoom in").click();
+  await p.getByTitle("Recenter map").click();
+  await p.locator(".pin").first().click();
+  await expect(p.locator(".panel")).toBeVisible();
+  await p.keyboard.press("Escape");
+  await p.getByTitle("Overview", { exact: true }).click();
+  await p.locator(".rank").first().click();
+  await expect(p.getByLabel("Country", { exact: true })).not.toHaveValue("");
+  await p.getByLabel("Severity", { exact: true }).selectOption("High");
+  await p.getByText("Clear filters").click();
+  await p.locator("th button").nth(1).click();
+  await p.getByTitle("Next page").click();
+  await p.getByPlaceholder("Search events…").fill("nowhereeeee");
+  await expect(p.getByText("No matching events")).toBeVisible();
+  await p.getByTitle("Overview", { exact: true }).click();
+  await p.getByLabel("Time period").selectOption("1");
+  await p.locator(".plot button").last().click();
+  await expect(p.locator("h1")).toHaveText("Event History");
+});
+test("all navigation and saved settings, tablet and mobile layout", async ({
+  page: p,
+}) => {
+  for (const label of ["Detection Rules", "Notifications", "Settings"]) {
+    await p.locator("nav").getByText(label, { exact: true }).click();
+    if (label === "Settings") await p.getByLabel("Latitude").fill("33");
+    await p.getByText("Save changes").click();
+    await expect(p.locator(".toast")).toHaveText("Saved · settings");
+  }
+  await p.locator("nav").getByText("Reports").click();
+  await p.locator("nav").getByText("Settings").click();
+  await expect(p.getByLabel("Latitude")).toHaveValue("33");
+  await p.locator("nav").getByText("Overview").click();
+  for (const width of [1024, 768, 390, 320]) {
+    await p.setViewportSize({ width, height: 880 });
+    expect(
+      await p.evaluate(() => document.body.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+  }
+  for (const label of [
+    "Live Monitor",
+    "IP Intelligence",
+    "Blocklist",
+    "Detection Rules",
+    "Notifications",
+    "Reports",
+    "Settings",
+  ]) {
+    await p.getByTitle("Menu").click();
+    await p.locator("nav").getByText(label, { exact: true }).click();
+    await expect(p.locator("h1")).toHaveText(label);
+    expect(
+      await p.evaluate(() => document.body.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+  }
+});

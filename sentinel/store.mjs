@@ -1,0 +1,267 @@
+import { casebook, snapshot, checks } from "./operations.mjs";
+import { DatabaseSync } from "node:sqlite";
+import { defaults, day, classify } from "./shared.mjs";
+import { seed, sample } from "./demo.mjs";
+import { ip, external, matches, cleanNote, configSchema } from "./security.mjs";
+function unpack({ id, data, status, notes, incident }) {
+  return {
+    ...JSON.parse(data),
+    id,
+    incident,
+    status,
+    notes: JSON.parse(notes),
+  };
+}
+export function database(
+  filename,
+  { demo = false, enforcement = false, protectedRanges = [] } = {},
+) {
+  const db = new DatabaseSync(demo ? ":memory:" : filename);
+  db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
+ CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT,time INTEGER,ip TEXT,cc TEXT,data TEXT,status TEXT,notes TEXT DEFAULT '[]');
+ CREATE INDEX IF NOT EXISTS bytime ON events(time);
+ CREATE INDEX IF NOT EXISTS source ON events(ip,time);
+ CREATE INDEX IF NOT EXISTS country ON events(cc);
+ CREATE TABLE IF NOT EXISTS policy(ip TEXT PRIMARY KEY,status TEXT,until INTEGER,time INTEGER);
+ CREATE TABLE IF NOT EXISTS config(id INTEGER PRIMARY KEY,data TEXT);
+ CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,time INTEGER,actor TEXT,action TEXT,target TEXT);`);
+  const q = (sql) => db.prepare(sql);
+  let config = demo
+    ? structuredClone(defaults)
+    : configSchema.parse(
+        JSON.parse(q("SELECT data FROM config").get()?.data || "null") || {
+          ...defaults,
+          destination: false,
+          lat: 0,
+          lon: 0,
+        },
+      );
+  config = configSchema.parse(config);
+  if (demo) seed(db, config);
+  const cases = casebook(db);
+  const audit = (actor, action, target = "") =>
+    q("INSERT INTO audit(time,actor,action,target) VALUES(?,?,?,?)").run(
+      Date.now(),
+      actor,
+      action,
+      target,
+    );
+  function purge() {
+    const cutoff = Date.now() - config.retention * day;
+    q("DELETE FROM events WHERE time<?").run(cutoff);
+    q(
+      "DELETE FROM cases WHERE NOT EXISTS (SELECT 1 FROM events WHERE events.incident=cases.id)",
+    ).run();
+    q("DELETE FROM audit WHERE time<?").run(cutoff);
+    const expired = [];
+    for (const { ip } of q(
+      "DELETE FROM policy WHERE until>0 AND until<=? RETURNING ip",
+    ).all(Date.now())) {
+      audit("system", "expired", ip);
+      expired.push(ip);
+    }
+    return expired;
+  }
+  const policy = (address) =>
+    q("SELECT * FROM policy WHERE ip=? AND (until=0 OR until>?)").get(
+      address,
+      Date.now(),
+    );
+  const source = (address) =>
+    q("SELECT * FROM events WHERE ip=? ORDER BY time DESC,id DESC")
+      .all(address)
+      .map(unpack);
+  function insert(e) {
+    const id = q("INSERT INTO events(time,ip,cc,data) VALUES(?,?,?,?)").run(
+      e.time,
+      e.ip,
+      e.cc || null,
+      JSON.stringify(e),
+    ).lastInsertRowid;
+    cases.assign(id, e.ip, e.time);
+    return id;
+  }
+  const state = (health, native = []) => {
+    const all = q("SELECT * FROM events ORDER BY time DESC,id DESC LIMIT 25001")
+      .all()
+      .map(unpack);
+    const truncated = all.length > 25000;
+    if (truncated) all.pop();
+    const list = q(
+      "SELECT * FROM policy WHERE until=0 OR until>? ORDER BY time DESC",
+    ).all(Date.now());
+    return {
+      all,
+      totals: snapshot({ db, sensors, config }, health, native).values,
+      cases: cases.list(),
+      checks: checks(config, health),
+      databaseBytes: q(
+        "SELECT page_count*page_size bytes FROM pragma_page_count(),pragma_page_size()",
+      ).get().bytes,
+      config,
+      policy: [
+        ...list,
+        ...native
+          .filter((ip) => !list.some((p) => p.ip === ip))
+          .map((ip) => ({ ip, status: "native" })),
+      ],
+      demo,
+      now: Date.now(),
+      health,
+      truncated,
+      audit: q("SELECT * FROM audit ORDER BY id DESC LIMIT 200").all(),
+    };
+  };
+  function record(raw) {
+    const time = Date.now();
+    const recent = q(
+      "SELECT ip,time,CASE WHEN ip=? THEN data END AS data FROM events WHERE time>=?",
+    )
+      .all(raw.ip, time - 600000)
+      .map((r) => (r.data ? JSON.parse(r.data) : r));
+    const e = classify(
+      { ...raw, time },
+      recent,
+      !!(raw.cc && q("SELECT 1 FROM events WHERE cc=? LIMIT 1").get(raw.cc)),
+      config,
+    );
+    return { ...e, id: insert(e) };
+  }
+  function enrich(e, details) {
+    if (!details.providers?.length) return e;
+    const recent = q("SELECT ip,time,data FROM events WHERE time>=? AND id<?")
+      .all(e.time - 600000, e.id)
+      .map((r) =>
+        r.ip === e.ip ? JSON.parse(r.data) : { ip: r.ip, time: r.time },
+      );
+    const known =
+      details.cc &&
+      q("SELECT 1 FROM events WHERE cc=? AND id<? LIMIT 1").get(
+        details.cc,
+        e.id,
+      );
+    const enriched = classify({ ...e, ...details }, recent, known, config);
+    q("UPDATE events SET cc=?,data=? WHERE id=?").run(
+      details.cc || null,
+      JSON.stringify(enriched),
+      e.id,
+    );
+    return enriched;
+  }
+  function action(body, actor, peer) {
+    const { action, id, confirmed, minutes = 0 } = body;
+    const address = ip(body.ip);
+    let target = "";
+    if (action === "case") {
+      const problem = cases.change(body, actor);
+      if (problem) return problem;
+      target = "#" + body.incident + " " + body.stage;
+    } else if (action === "settings") {
+      const r = configSchema.safeParse(body.config);
+      if (!r.success)
+        return "Check thresholds, coordinates and mobile service name.";
+      target = Object.keys(config)
+        .filter((k) => JSON.stringify(config[k]) !== JSON.stringify(r.data[k]))
+        .join(", ");
+      config = r.data;
+      q("REPLACE INTO config VALUES(1,?)").run(JSON.stringify(config));
+      purge();
+    } else if (["block", "trust", "remove"].includes(action)) {
+      if (
+        !address ||
+        confirmed !== true ||
+        ![0, 15, 60, 1440].includes(minutes)
+      )
+        return "Confirmation and a valid duration are required.";
+      if (action === "remove") q("DELETE FROM policy WHERE ip=?").run(address);
+      else {
+        if (!q("SELECT 1 FROM events WHERE ip=?").get(address))
+          return "Source is unavailable.";
+        if (policy(address)) return "Remove the existing policy first.";
+        if (action === "block" && !demo) {
+          if (!enforcement)
+            return "Configure a proxy key and protected administrator networks first.";
+          if (
+            !peer ||
+            !external(address) ||
+            address === peer ||
+            matches(address, protectedRanges)
+          )
+            return "Protected source. Block refused.";
+        }
+        q("INSERT OR REPLACE INTO policy VALUES(?,?,?,?)").run(
+          address,
+          action === "block" ? "blocked" : "trusted",
+          minutes ? Date.now() + minutes * 60000 : 0,
+          Date.now(),
+        );
+      }
+      target = address + (minutes ? " · " + minutes + "m" : "");
+    } else if (["reviewed", "dismissed", "note"].includes(action)) {
+      if (!Number.isSafeInteger(id)) return "Invalid event.";
+      const row = q("SELECT * FROM events WHERE id=?").get(id);
+      if (!row) return "Event expired.";
+      if (action === "note") {
+        const text = cleanNote(body.note),
+          notes = JSON.parse(row.notes);
+        if (!text || notes.length >= 100)
+          return "Invalid note. Avoid credentials and long strings.";
+        notes.push({ time: Date.now(), text });
+        q("UPDATE events SET notes=? WHERE id=?").run(
+          JSON.stringify(notes),
+          id,
+        );
+      } else q("UPDATE events SET status=? WHERE id=?").run(action, id);
+      target = "#" + id;
+    } else if (action === "export" && Number.isSafeInteger(body.count))
+      target = String(body.count);
+    else return "Invalid operation.";
+    audit(actor, action, target);
+  }
+  function simulate() {
+    const n = Math.floor(Math.random() * 115);
+    if (policy(sample(n, 0, config)[0].ip)?.status === "blocked") return;
+    const e = sample(n, Date.now(), config)[0];
+    record(e);
+  }
+  function sensors(native = []) {
+    const now = Date.now();
+    const { failed_logins, unique_ips, last } = q(
+      "SELECT count(*) failed_logins,count(distinct ip) unique_ips,max(time) last FROM events",
+    ).get();
+    const { score } = q(
+      "SELECT max(json_extract(data,'$.score')) score FROM events WHERE time>? AND status IS NULL AND ip NOT IN (SELECT ip FROM policy WHERE status='trusted')",
+    ).get(now - 3600000);
+    const bans = q(
+      "SELECT ip FROM policy WHERE status='blocked' AND (until=0 OR until>?)",
+    ).all(now);
+    return {
+      failed_logins,
+      unique_ips,
+      threat_score: score || 0,
+      last_attack: last ? new Date(last).toISOString() : "unknown",
+      blocked_ips: new Set([...bans.map((x) => x.ip), ...native]).size,
+      active_attack: (score || 0) >= config.threshold && !!score ? "on" : "off",
+    };
+  }
+  return {
+    db,
+    get config() {
+      return config;
+    },
+    simulate,
+    state,
+    action,
+    purge,
+    policy,
+    record,
+    enrich,
+    sensors,
+    audit,
+    source,
+    archive: function* () {
+      for (const row of q("SELECT * FROM events ORDER BY id").iterate())
+        yield unpack(row);
+    },
+  };
+}

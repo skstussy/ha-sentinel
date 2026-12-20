@@ -1,0 +1,168 @@
+import ipaddr from "ipaddr.js";
+import { isIP } from "node:net";
+import { z } from "zod";
+export const configSchema = z.strictObject({
+  companion: z.boolean().default(false),
+  daily: z.boolean().default(false),
+  weekly: z.boolean().default(false),
+  serviceAlerts: z.boolean().default(false),
+  expiryAlerts: z.boolean().default(false),
+  escalation: z.boolean().default(false),
+  quiet: z.boolean().default(false),
+  quietStart: z.int().min(0).max(23).default(22),
+  quietEnd: z.int().min(0).max(23).default(7),
+  radius: z.number().min(0).max(500).default(50),
+  dashboard: z
+    .string()
+    .max(256)
+    .regex(/^(?:$|(?:https:\/\/[\w.:-]+)?\/[a-zA-Z0-9_/-]+)$/)
+    .refine((s) => !s.startsWith("//"))
+    .default(""),
+  destination: z.boolean().default(false),
+  lat: z.number().min(-85).max(85),
+  lon: z.number().min(-180).max(180),
+  retention: z.int().min(1).max(3650),
+  providers: z
+    .array(
+      z.enum([
+        "GeoLite2",
+        "AbuseIPDB",
+        "IPinfo",
+        "VirusTotal",
+        "GreyNoise",
+        "Tor",
+        "RDAP",
+        "Reverse DNS",
+      ]),
+    )
+    .max(8),
+  notify: z.boolean(),
+  mobile: z.string().regex(/^(mobile_app_[a-z0-9_]{1,100})?$/),
+  publish: z.boolean(),
+  trigger: z.boolean(),
+  threshold: z.int().min(0).max(100),
+  rules: z
+    .array(
+      z.strictObject({
+        enabled: z.boolean(),
+        threshold: z.int().min(1).max(10000),
+        weight: z.int().min(0).max(100),
+      }),
+    )
+    .length(9),
+});
+export function ip(raw) {
+  if (typeof raw !== "string" || raw.includes("%") || !isIP(raw)) return "";
+  return ipaddr.process(raw).toString();
+}
+export const external = (address) =>
+  !!ip(address) && ipaddr.process(address).range() === "unicast";
+export function networks(s = "") {
+  return s
+    .split(",")
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .map((x) =>
+      ipaddr.parseCIDR(
+        x.includes("/") ? x : x + (isIP(x) === 6 ? "/128" : "/32"),
+      ),
+    );
+}
+export function matches(addr, ranges) {
+  if (!ip(addr)) return false;
+  const a = ipaddr.process(addr);
+  return ranges.some(([net, n]) => net.kind() === a.kind() && a.match(net, n));
+}
+export function client(peer, header, proxies) {
+  let current = ip(peer);
+  if (typeof header === "string")
+    for (const next of header.split(",").reverse()) {
+      if (!matches(current, proxies)) break;
+      current = ip(next.trim());
+    }
+  return current;
+}
+const agents = [
+  "Home Assistant",
+  "HomeAssistant",
+  "Firefox",
+  "Chrome",
+  "Safari",
+  "Edg",
+  "curl",
+  "python-requests",
+  "okhttp",
+  "aiohttp",
+  "PostmanRuntime",
+  "Wget",
+  "Go-http-client",
+];
+const paths = {
+  "/auth/login_flow": "Web login",
+  "/api/websocket": "WebSocket",
+  "/auth/token": "Token exchange",
+  "/auth/authorize": "Authorization",
+  "/api/states": "REST API",
+  "/api/services": "REST API",
+  "/api/": "REST API",
+  "/api/config": "REST API",
+  "/": "HTTP",
+};
+export function parseLog(data) {
+  if (data?.name !== "homeassistant.components.http.ban") return null;
+  let str = Array.isArray(data.message) ? data.message[0] : data.message;
+  if (typeof str !== "string" || str.length > 16384) return null;
+  const m =
+    /^Login attempt or request with invalid authentication from [^\s()]{1,255} \(([\da-f.:]+)\)\./i.exec(
+      str,
+    );
+  const address = ip(m?.[1]);
+  if (!address) return null;
+  const tail = str.slice(m[0].length);
+  const route = /^ Requested URL: '([^'?#\s]*)/.exec(tail)?.[1];
+  const endpoint = Object.keys(paths).find(
+    (p) =>
+      p === route || (p !== "/" && p !== "/api/" && route?.startsWith(p + "/")),
+  );
+  const agent = agents.find(
+    (a) => tail.includes(" (" + a) || tail.includes(" " + a + "/"),
+  );
+  return {
+    ip: address,
+    endpoint: endpoint
+      ? endpoint + (route === endpoint ? "" : "/…")
+      : undefined,
+    method: paths[endpoint] || "Unknown",
+    agent,
+    source: "Home Assistant log",
+  };
+}
+export function metadata(body) {
+  const parsed = z
+    .strictObject({
+      ip: z.string(),
+      user: z
+        .string()
+        .regex(/^[\w.@+-]{1,48}$/)
+        .optional(),
+      invalid: z.boolean().optional(),
+      method: z.enum([...new Set(Object.values(paths)), "Unknown"]).optional(),
+    })
+    .safeParse(body);
+  if (!parsed.success || !ip(body.ip)) return null;
+  return {
+    source: "Trusted log forwarder",
+    method: "Unknown",
+    ...parsed.data,
+    ip: ip(body.ip),
+  };
+}
+export function cleanNote(note) {
+  if (
+    typeof note !== "string" ||
+    note.length > 600 ||
+    /bearer\s|pass(word|wd)?\s*[:=]|token\s*[:=]|[A-Za-z0-9_.-]{64}/i.test(note)
+  )
+    return "";
+  return note.replace(/[\p{C}<>]/gu, " ").trim();
+}

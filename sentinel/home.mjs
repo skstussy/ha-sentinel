@@ -1,0 +1,284 @@
+import { quiet, due, snapshot } from "./operations.mjs";
+import { parseLog, ip } from "./security.mjs";
+import { intelligence } from "./intel.mjs";
+import { parse } from "yaml";
+import { readFile, stat } from "node:fs/promises";
+export async function connect(store, health, env, opts) {
+  const addon = !!env.SUPERVISOR_TOKEN;
+  const base = addon
+    ? "http://supervisor/core"
+    : env.HA_URL?.replace(/\/$/, "");
+  const token = env.SUPERVISOR_TOKEN || env.HA_TOKEN;
+  const banfile = addon ? "/homeassistant/ip_bans.yaml" : env.HA_BAN_FILE;
+  const wsURL =
+    base?.replace(/^http/, "ws") + (addon ? "/websocket" : "/api/websocket");
+  const intel = intelligence(env, opts, health);
+  let ws,
+    retry,
+    stopped = false,
+    native = [],
+    heartbeat,
+    lastPong = 0,
+    ping = 2;
+  async function post(path, payload) {
+    if (!base || !token) {
+      health.delivery = "HA credentials required";
+      return;
+    }
+    try {
+      const r = await fetch(base + "/api/" + path, {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + token,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(6000),
+        redirect: "error",
+      });
+      health[path.split("/")[0]] = r.ok ? "Delivered" : "HTTP " + r.status;
+    } catch {
+      health.delivery = "Connection error";
+    }
+  }
+  const notified = new Map();
+  function route(message, event = null, urgent = false) {
+    const c = store.config;
+    if (!urgent && quiet(c, Date.now())) return;
+    const data = {
+      title: urgent ? "HA Sentinel · Escalation" : "HA Sentinel",
+      message,
+    };
+    if (c.notify)
+      post("services/persistent_notification/create", {
+        ...data,
+        notification_id: "ha_sentinel_" + (event?.id || "status"),
+      });
+    const actions =
+      event && c.dashboard
+        ? ["Investigate", "Dismiss", "Request block"].map((title, i) => ({
+            action: "URI",
+            title,
+            uri:
+              c.dashboard +
+              "?sentinel=" +
+              event.id +
+              "-" +
+              ["view", "dismiss", "block"][i],
+          }))
+        : [];
+    if (c.mobile)
+      post("services/notify/" + c.mobile, {
+        ...data,
+        data: { actions, ...(urgent ? { priority: "high", ttl: 0 } : {}) },
+      });
+  }
+  function alert(e) {
+    const c = store.config;
+    if (
+      e.score < c.threshold ||
+      store.policy(e.ip)?.status === "trusted" ||
+      (notified.get(e.ip)?.at > Date.now() - 300000 &&
+        !(c.escalation && e.score >= 80 && notified.get(e.ip).score < 80))
+    )
+      return;
+    if (!(c.notify || c.mobile || c.trigger)) return;
+    notified.set(e.ip, { at: Date.now(), score: e.score });
+    const message =
+      "Failed authentication from " +
+      e.ip +
+      " · " +
+      e.type +
+      " (inferred) · " +
+      e.score +
+      "/100";
+    route(message, e, c.escalation && e.score >= 80);
+    if (c.trigger)
+      post("events/ha_sentinel_alert", {
+        ip: e.ip,
+        score: e.score,
+        classification: e.type,
+        event_id: e.id,
+      });
+  }
+  function receive(input) {
+    // Commit before making any external request. Retain the original scoring window.
+    const e = store.record(input);
+    if (!store.config.providers.length) {
+      alert(e);
+      return;
+    }
+    intel(e.ip, store.config.providers)
+      .then((details) => {
+        if (!stopped) alert(store.enrich(e, details));
+      })
+      .catch(() => {
+        if (!stopped) {
+          health.intelligence = "Lookup failed";
+          alert(e);
+        }
+      });
+  }
+  function start() {
+    if (!base || !token) {
+      health.stream = "No HA connection configured";
+      return;
+    }
+    health.stream = "Connecting";
+    ws = new WebSocket(wsURL);
+    lastPong = Date.now();
+    ws.onmessage = ({ data }) => {
+      try {
+        const m = JSON.parse(data);
+        if (m.type === "auth_required")
+          ws.send(JSON.stringify({ type: "auth", access_token: token }));
+        if (m.type === "auth_ok")
+          ws.send(
+            JSON.stringify({
+              id: 1,
+              type: "subscribe_events",
+              event_type: "system_log_event",
+            }),
+          );
+        if (m.type === "result" && m.id === 1) {
+          health.connected = !!m.success;
+          health.stream = m.success
+            ? "Subscribed · requires fire_event"
+            : "Subscription rejected";
+        }
+        if (m.type === "pong") lastPong = Date.now();
+        if (
+          m.type === "event" &&
+          m.id === 1 &&
+          m.event?.event_type === "system_log_event"
+        ) {
+          const input = parseLog(m.event.data);
+          if (input) {
+            receive(input);
+            health.received = true;
+            health.stream = "Receiving failed logins";
+          }
+        }
+      } catch {
+        health.stream = "Message processing error";
+      }
+    };
+    ws.onerror = () => {
+      health.stream = "Connection error";
+    };
+    ws.onclose = () => {
+      if (stopped) return;
+      if (
+        !stopped &&
+        health.connected &&
+        store.config.serviceAlerts &&
+        due(store, "disconnect", 300000, Date.now())
+      )
+        route(
+          "Monitoring stream disconnected. Check Home Assistant connectivity.",
+        );
+      health.connected = false;
+      health.stream = "Disconnected · retrying";
+      if (!stopped) retry = setTimeout(start, 15000);
+    };
+  }
+  async function sync() {
+    for (const [k, v] of notified)
+      if (v.at < Date.now() - 300000) notified.delete(k);
+    if (banfile) {
+      try {
+        if ((await stat(banfile)).size > 4000000) throw Error("Too large");
+        const bans = parse(await readFile(banfile, "utf8"), {
+          maxAliasCount: 0,
+        });
+        native = Object.keys(bans || {})
+          .map(ip)
+          .filter(Boolean);
+        health.nativeBans = native.length;
+      } catch {
+        health.nativeBans = "File unavailable";
+        native = [];
+      }
+    }
+    if (stopped) return;
+    const c = store.config;
+    if (c.companion)
+      await post(
+        "events/ha_sentinel_snapshot",
+        snapshot(store, health, native),
+      );
+    for (const [key, days] of [
+      ["daily", 1],
+      ["weekly", 7],
+    ]) {
+      const now = Date.now();
+      if (
+        c[key] &&
+        (c.mobile || c.notify) &&
+        !quiet(c, now) &&
+        due(store, key, days * 86400000, now)
+      ) {
+        const totals = store.db
+          .prepare(
+            "SELECT count(*) n,count(distinct ip) sources FROM events WHERE time>=?",
+          )
+          .get(now - days * 86400000);
+        route(
+          "Last " +
+            days * 24 +
+            " hours · " +
+            totals.n +
+            " failed requests from " +
+            totals.sources +
+            " sources.",
+        );
+      }
+    }
+    if (!store.config.publish || c.companion) return;
+    const sensors = store.sensors(native);
+    for (const [k, v] of Object.entries(sensors)) {
+      const domain = k === "active_attack" ? "binary_sensor" : "sensor";
+      await post("states/" + domain + ".ha_sentinel_" + k, {
+        state: String(v),
+        attributes: {
+          friendly_name: "HA Sentinel " + k.replaceAll("_", " "),
+          ...(k === "last_attack" ? { device_class: "timestamp" } : {}),
+        },
+      });
+    }
+  }
+  start();
+  heartbeat = setInterval(() => {
+    if (ws?.readyState === 1) {
+      if (Date.now() - lastPong > 65000) ws.close();
+      else ws.send(JSON.stringify({ id: ping++, type: "ping" }));
+    }
+  }, 20000);
+  sync();
+  const interval = setInterval(sync, 45000);
+  return {
+    receive,
+    expired(addresses) {
+      if (store.config.expiryAlerts && addresses.length)
+        route("Temporary block expired · " + addresses.slice(0, 8).join(", "));
+    },
+    async refresh(address) {
+      const e = store.source(address)[0];
+      if (!e) return false;
+      const details = await intel(address, store.config.providers, true);
+      if (!details.providers?.length || stopped) return false;
+      store.enrich(e, details);
+      return true;
+    },
+    get native() {
+      return native;
+    },
+    stop() {
+      stopped = true;
+      clearInterval(interval);
+      clearInterval(heartbeat);
+      clearTimeout(retry);
+      ws?.close();
+    },
+  };
+}

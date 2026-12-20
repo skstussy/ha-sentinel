@@ -1,0 +1,62 @@
+<p align="center"><img src="custom_components/ha_sentinel/brand/icon@2x.png" width="108" alt="Sentinel shield"></p>
+
+# HA Sentinel
+
+Investigate invalid Home Assistant authentication requests, group recurring failures and review the evidence behind each score. The Home Assistant app runs the monitor and dashboard. Its optional HACS companion adds 18 registered entities and seven Lovelace cards.
+
+[Add the app repository](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fskstussy%2Fha-sentinel) · [Add to HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=skstussy&repository=ha-sentinel&category=integration) · [Installation and recovery](sentinel/DOCS.md) · [Releases](https://github.com/skstussy/ha-sentinel/releases) · [Security](SECURITY.md)
+
+![Overview with simulated events and the default light appearance](docs/overview.png)
+
+All screenshots use isolated simulated data. [Mobile](docs/mobile.png) · [Interactive globe](docs/globe.png)
+
+## Install
+
+1. Add this repository to **Settings → Apps → App store → Repositories**. Install **HA Sentinel**, start it and open the sidebar as an administrator. The app builds locally on AMD64 and ARM64. For a manual install, extract the Add-on release archive under /addons.
+2. Explore the simulation. Open **Settings → Appearance** to switch the default Home Assistant palette to **Midnight Sentinel**, Carbon, OLED Black or Light. The app reads the host palette on same-origin Ingress pages where available and falls back to the device's colour scheme. Preferences stay in browser storage.
+3. Follow [the live capture checklist](sentinel/DOCS.md#home-assistant-os) before disabling demo mode. Test one known warning and check that the logged IP is correct. External lookups, alerts and automatic enforcement are disabled by default.
+4. Optionally add this URL as a HACS custom repository of type **Integration**. Download HA Sentinel, restart Home Assistant and add **HA Sentinel** under Devices & services. In the app's Notifications page enable **HACS companion snapshots**. See [cards and entity names](sentinel/DOCS.md#hacs-companion).
+
+![Midnight Sentinel with a local map and simulated alerts](docs/midnight.png)
+
+## How to use it
+
+- Choose a period, select a map marker, inspect the underlying scores and review related events. Click the sliders above Overview to reorder, hide or resize widgets. The fullscreen button hides the sidebar. Use Ctrl/Cmd+K to search.
+- Use **Incidents** to assign a group, record findings, resolve failures or mark false positives. Compare IPs and provider reports in **IP Intelligence**. GeoIP estimates network origins only. Failed requests may be caused by expired tokens or misconfigured clients.
+- Select **Activity Log** for administrator and monitoring diagnostics. **Reports** includes print, JSON and full NDJSON archive options. Enable screenshot privacy before sharing a view, then verify the result manually. Never share live exports publicly.
+- Blocking is a manual, confirmed decision for a connected reverse proxy. HA-native bans are read-only. Keep a separate direct recovery route. No active probing or retaliation is performed.
+
+## Review the demo
+
+With Node.js 24 or newer, run these commands in this folder.
+
+```sh
+cd sentinel
+npm ci
+npm run build
+npm run demo
+```
+
+Open [127.0.0.1:8099](http://127.0.0.1:8099). Without an admin password, the demo accepts only local loopback connections. It uses an in-memory database, documentation IP ranges and simulated network information. It never reads live data, sends lookups or changes Home Assistant. Restarting resets the simulation.
+
+Select a map marker or event, inspect the scoring evidence, add a note and try a temporary block. Replay the period with **Playback**. Use **Reports** to download data.
+
+## Deploy and test
+
+See [Installation and operations](sentinel/DOCS.md) for Home Assistant Ingress, standalone deployment, restrictions and verification. Back up live data before changing versions or retention.
+
+From the `sentinel` directory, run `npm test` for backend tests and `npm run build`, `npx playwright install chromium`, then `npm run ui` for browser tests. Set `BROWSER_CHANNEL=chrome` to use installed Chrome instead of Playwright Chromium. The browser suite starts its own isolated server on port 18099. The Home Assistant test uses a local simulator.
+
+## Layout
+
+| Path | Purpose |
+| --- | --- |
+| `sentinel/src/` | React dashboard, charts and geographic layers |
+| `sentinel/server.mjs`, `security.mjs` | Admin sessions, access checks, log parsing and API |
+| `sentinel/store.mjs`, `shared.mjs` | SQLite storage, scores, retention and policies |
+| `sentinel/home.mjs`, `intel.mjs` | Home Assistant transport and optional provider adapters |
+| `sentinel/demo.mjs` | Isolated demonstration data |
+| `sentinel/config.yaml`, `Dockerfile` | Local app package |
+| `compose.yaml`, `.env.example` | Standalone installation |
+
+The map uses Natural Earth data via world-atlas, with local flag-icons, Lucide, Inter and JetBrains Mono assets. See [third-party notices](sentinel/public/NOTICES.txt).

@@ -1,0 +1,456 @@
+body {
+  color: var(--ink);
+  background: var(--bg);
+  zoom: var(--zoom, 1);
+}
+:root {
+  --ink: #e6f5ff;
+  --surface: color-mix(in srgb, var(--card), var(--ink) 5%);
+  --touch: color-mix(in srgb, var(--accent) 11%, var(--card));
+  --subtle: color-mix(in srgb, var(--ink), var(--sub) 55%);
+}
+:root:not([data-theme="midnight"])
+  :is(
+    input,
+    select,
+    textarea,
+    .btn,
+    .play,
+    .zoom,
+    th,
+    .system,
+    .mapTip,
+    .toast,
+    .panel header
+  ) {
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--line);
+}
+:root:not([data-theme="midnight"]) :is(.metric, .world) {
+  background: var(--card);
+}
+:root:not([data-theme="midnight"])
+  :is(
+    nav button,
+    .metric > div:first-child,
+    td,
+    .refresh,
+    .bell,
+    header button,
+    footer button,
+    .collapse,
+    .zoom button,
+    .legend,
+    .field,
+    .axis
+  ) {
+  color: var(--subtle);
+}
+:root:not([data-theme="midnight"]) :is(.event code, td code, .panel h3) {
+  color: var(--ink);
+}
+:root:not([data-theme="midnight"])
+  :is(
+    nav button.active,
+    nav button:hover,
+    .avatar,
+    .line:hover,
+    tr:hover,
+    .event:hover,
+    .rank:hover,
+    .collapse:hover,
+    button[aria-pressed="true"]
+  ) {
+  background: var(--touch);
+  box-shadow: none;
+  color: var(--accent);
+}
+:root:not([data-theme="midnight"])
+  :is(
+    .system,
+    .rank > div,
+    .avatar,
+    .line,
+    .event,
+    header,
+    aside,
+    th,
+    td,
+    .gridline,
+    dialog,
+    .panel h3,
+    .zoom button
+  ) {
+  border-color: var(--line);
+}
+:root:not([data-theme="midnight"]) .rank > div {
+  background: var(--surface);
+}
+:root:not([data-theme="midnight"]) .rank > div > div {
+  background: var(--accent);
+}
+:root:not([data-theme="midnight"]) .link {
+  color: var(--accent);
+}
+:root:not([data-theme="midnight"]) .card {
+  box-shadow: 0 2px 4px #00000008;
+}
+:root[data-tone="light"] {
+  --green: #008766;
+}
+[data-tone="light"] .switch {
+  background: #daf6ea;
+  border-color: #a3dec9;
+  color: #086349;
+}
+[data-tone="light"] .toolbar .demo {
+  background: #fff2d6;
+  border-color: #f2d491;
+  color: #855310;
+}
+[data-tone="light"] .badge,
+[data-tone="light"] .threat strong,
+[data-tone="light"] .metric b,
+[data-tone="light"] .metric > div:first-child svg {
+  color: color-mix(in srgb, var(--c) 58%, black);
+}
+[data-tone="light"] .metric b.bad,
+[data-tone="light"] .warning {
+  color: #b32645;
+}
+[data-tone="light"] .metric b.good {
+  color: #007654;
+}
+[data-tone="light"] .atlas:not(.midmap) {
+  background-color: #e7f2f8;
+  background-image:
+    linear-gradient(90deg, #1b6d9510 1px, transparent 1px),
+    linear-gradient(#1b6d9510 1px, transparent 1px);
+  --land: #c1d6e3;
+  --border: #8caec4;
+}
+.midmap {
+  background-color: #0b1627;
+}
+.geo text {
+  font: 14px "Inter Variable";
+  fill: white;
+  stroke: #062237;
+  stroke-width: 3;
+  paint-order: stroke;
+  pointer-events: none;
+}
+:root[data-calm="true"] * {
+  animation: none !important;
+  transition: none !important;
+}
+:root[data-density="Compact"] {
+  --gap: 10px;
+}
+:root[data-density="Compact"] :is(th, td, .rank, .event, .line, .metric) {
+  padding-block: 7px;
+  min-height: 36px;
+}
+:root[data-density="Spacious"] {
+  --gap: 24px;
+}
+:root[data-density="Spacious"] :is(th, td, .rank, .event, .line, .metric) {
+  padding-block: 18px;
+}
+.widget {
+  min-width: 0;
+}
+.widget > .card {
+  height: 100%;
+}
+.wide {
+  grid-column: 1/-1;
+}
+.focus aside {
+  display: none;
+}
+.focus main {
+  margin: auto;
+  max-width: none;
+}
+.toolset {
+  display: flex;
+  gap: 14px;
+  color: var(--sub);
+}
+button[aria-pressed="true"] {
+  color: var(--accent);
+}
+.health {
+  padding: 11px 17px;
+  margin-bottom: var(--gap);
+  font-size: 12px;
+  color: var(--subtle);
+}
+.health b,
+.health svg {
+  color: var(--accent);
+}
+.health button:first-child {
+  font-weight: 600;
+}
+.health .row,
+.case .row,
+.compare .row,
+.log .row,
+.arrange .row,
+.period,
+.maptools {
+  flex-wrap: wrap;
+}
+.case,
+.log .row,
+details {
+  border-bottom: 1px solid var(--line);
+  padding: 10px 0;
+}
+.caseForm,
+.profileGrid > div {
+  background: var(--surface);
+  padding: 16px;
+  border-radius: 10px;
+  min-width: 0;
+}
+.case .line {
+  justify-content: space-between;
+}
+.profileGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.profileGrid select {
+  max-width: 100%;
+}
+.profileGrid p {
+  overflow-wrap: anywhere;
+}
+.compare,
+.preferences,
+.arrange,
+.period {
+  margin-bottom: var(--gap);
+}
+.period {
+  justify-content: end;
+}
+.arrange h2,
+.maptools {
+  margin-bottom: 12px;
+}
+.arrange .line button {
+  min-width: 45px;
+  color: var(--accent);
+}
+.settings .swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+  gap: 10px;
+}
+.swatches button {
+  padding: 8px;
+  flex-direction: column;
+  font-size: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.swatches button[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+.swatches button > div {
+  width: 100%;
+  border-radius: 6px;
+  padding: 18px 0;
+}
+.swatches svg {
+  width: 25px;
+  height: 25px;
+}
+.settings input[type="color"] {
+  padding: 2px;
+  margin-left: auto;
+}
+.settings select {
+  max-width: 180px;
+}
+.log code,
+.line code {
+  overflow-wrap: anywhere;
+}
+.maptools label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.maptools select {
+  padding: 8px;
+}
+summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 8px 0;
+}
+.global {
+  display: flex;
+  gap: 5px;
+}
+.global input {
+  min-width: 0;
+  flex: 1;
+}
+.health button {
+  font-size: 12px;
+}
+[data-mask="true"] .address {
+  font-size: 0 !important;
+  letter-spacing: 0 !important;
+}
+[data-mask="true"] .address:after {
+  content: "•••.•••.•••.•••";
+  font-size: 12px;
+}
+[data-mask="true"]
+  :is(
+    .sensitive,
+    input[placeholder="Source IP"],
+    input[type="search"],
+    .panel dd,
+    .mapTip
+  ),
+[data-private="true"]
+  :is(textarea, .settings input:not([type="checkbox"]), .panel .geo) {
+  visibility: hidden;
+}
+[data-mask="true"]
+  :is(
+    a[download],
+    .export,
+    .actions .danger,
+    .actions .btn[title="Export incident"],
+    .confirm .primary
+  ) {
+  display: none;
+}
+[data-private="true"] .home {
+  display: none;
+}
+@media (max-width: 1200px) {
+  .toolbar {
+    gap: 11px;
+  }
+  .toolset {
+    gap: 10px;
+  }
+}
+@media (max-width: 970px) {
+  .toolbar {
+    flex-wrap: wrap;
+  }
+  .toolset {
+    order: 5;
+  }
+  .toolbar .refresh {
+    display: none;
+  }
+  .toolbar h1 {
+    font-size: 21px;
+  }
+}
+@media (max-width: 700px) {
+  .toolbar {
+    min-height: 0;
+  }
+  .health .row {
+    gap: 8px;
+  }
+  .health .spacer {
+    display: none;
+  }
+  .health .row button:last-child {
+    display: none;
+  }
+  .health {
+    padding: 10px;
+  }
+  .health button {
+    font-size: 11px;
+  }
+  .profileGrid {
+    grid-template-columns: 1fr;
+  }
+  .toolset {
+    gap: 13px;
+  }
+  .toolset svg {
+    width: 16px;
+    height: 16px;
+  }
+  .toolbar h1 {
+    font-size: 16px;
+  }
+  .toolbar .avatar {
+    display: none;
+  }
+  .settings label {
+    flex-wrap: wrap;
+  }
+  .maptools select {
+    max-width: 150px;
+  }
+  .line input {
+    max-width: 100%;
+  }
+  .caseForm input {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .case .line {
+    gap: 10px;
+  }
+  .case .line > * {
+    font-size: 12px;
+  }
+  .period {
+    justify-content: start;
+  }
+  .toolbar .range {
+    order: 6;
+  }
+  .settings code {
+    max-width: 100%;
+  }
+  .maptools {
+    gap: 7px;
+  }
+}
+@media print {
+  body,
+  main,
+  .card {
+    background: white !important;
+    color: black !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+  .shell aside,
+  .toolbar,
+  .printable summary,
+  .printable button,
+  main > section > *:not(.printable),
+  main > *:not(section) {
+    display: none !important;
+  }
+  .printable p {
+    color: #333;
+  }
+  .printable .line {
+    break-inside: avoid;
+  }
+}
