@@ -30,7 +30,7 @@ async def async_setup(hass, config):
             )
         ]
     )
-    add_extra_js_url(hass, "/ha-sentinel-assets/cards.js?v=1.9.0")
+    add_extra_js_url(hass, "/ha-sentinel-assets/cards.js?v=2.0.0")
     return True
 
 
@@ -75,6 +75,7 @@ async def async_setup_entry(hass, entry):
             ]
         seen = monotonic()
         c.async_set_updated_data(clean)
+        hass.bus.async_fire("ha_sentinel_version", {"version": "2.0.0"})
 
     @callback
     def expire(now):

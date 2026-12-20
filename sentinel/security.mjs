@@ -22,6 +22,13 @@ export const configSchema = z.strictObject({
       ),
     )
     .default(quotaDefaults),
+  redactMobile: z.boolean().default(true),
+  reputationAlerts: z.boolean().default(false),
+  firstCountry: z.boolean().default(false),
+  firstNetwork: z.boolean().default(false),
+  watchAlerts: z.boolean().default(false),
+  consolidate: z.boolean().default(false),
+  briefingChart: z.boolean().default(true),
   companion: z.boolean().default(false),
   daily: z.boolean().default(false),
   weekly: z.boolean().default(false),

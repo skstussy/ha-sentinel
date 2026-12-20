@@ -23,12 +23,22 @@ All screenshots use isolated simulated data. [Mobile](docs/mobile.png) · [Inter
 
 ![Midnight Sentinel with a local map and simulated alerts](docs/midnight.png)
 
+## Upgrading to 2.0
+
+Back up Sentinel first. In Home Assistant, update **HA Sentinel** under **Settings → Apps** and update the companion separately in HACS. Restart Home Assistant after the HACS change. Open **System Health** in Sentinel to check both versions. Companion snapshots must be enabled for the version check. An older companion or a stale signal displays as unconfirmed.
+
+- **Investigation Centre** keeps the original evidence, decision history and notes for each source. Add known devices, network labels or IP and ASN watches. A device match never unblocks or trusts a source.
+- **Attack Map → Historical replay → Explore & compare** compares periods, filters the calendar and saves annotated replay positions on the current device.
+- **Notifications** offers a generic delivery test, mobile address masking, grouped alerts and optional first-seen and reputation alerts. External checks require explicit provider setup. [Privacy and operating details](sentinel/DOCS.md#investigation-centre)
+
 ## Command Center
 
 Open **Command Center** for live threat indicators, the rotating globe, recent sources and an hourly chart. Switch to **Flat map** for a worldwide view. **Auto** shows dated, reviewed bans when the last 24 hours contain no failures. The ban layer keeps the original ban times separate from recorded login attempts.
 
 ![Command Center in Midnight Sentinel with simulated sources](docs/command.png)
 
+- Choose **Reviewed bans** and **Show all** in Recent ban reviews. Select a row to inspect its evidence alongside the map. The map and the review count can differ when an IP has no coordinates.
+- Select a country to filter the map, source list and network groups. Use **Arrange widgets** to drag, hide or resize cards in each saved layout. **Monitoring wall** is a layout preset. Use **Wall display** for a masked presentation.
 - Select **Wall display** to rotate through the map, trends and briefing with IPs and the home marker hidden.
 - Open **Reports > Daily briefing** to review a local calendar day. Choose **IP Intelligence** for saved reputation history, network groups and device comparison.
 - **Home Assistant** remains the default theme. Choose **Midnight Sentinel** or **Reduce motion** in **Settings > Appearance**.

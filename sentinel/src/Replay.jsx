@@ -12,6 +12,7 @@ import {
 import { replayHistory, located } from "../shared.mjs";
 import { ReplayChart } from "./Command.jsx";
 import { World } from "./Map";
+import { Explorer, selectedRows } from "./Explorer";
 import { Period } from "./Customize";
 
 function localDay(ms) {
@@ -36,16 +37,50 @@ export function Replay({ all, bans, mapProps, demo, cases }) {
   const [index, seek] = useState(0);
   const [speed, rate] = useState(mapProps.p.speed || 1);
   const masked = mapProps.p.mask || mapProps.p.privacy;
+  const [filters, setFilters] = useState({}),
+    [cinema, screen] = useState(false);
+  const box = React.useRef(null);
+  const items = useMemo(
+    () => selectedRows(rows, source, filters),
+    [rows, source, filters],
+  );
+  useEffect(() => {
+    if (!cinema) return;
+    const off = () => {
+        if (!document.fullscreenElement) screen(false);
+      },
+      key = (e) => {
+        if (e.key === "Escape") {
+          screen(false);
+          if (document.fullscreenElement === box.current)
+            document.exitFullscreen().catch(() => {});
+        }
+      };
+    document.addEventListener("fullscreenchange", off);
+    window.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("fullscreenchange", off);
+      window.removeEventListener("keydown", key);
+    };
+  }, [cinema]);
+  function restore(s) {
+    const subset = selectedRows(rows, s.source, s.filters).filter(
+      (e) => localDay(e.time) >= s.a && localDay(e.time) <= s.b,
+    );
+    const target = subset.findIndex((e) => e.time === s.time) + s.n;
+    if (target < 0 || subset[target]?.time !== s.time) return false;
+    dates([s.a, s.b]);
+    filter(s.source);
+    setFilters(s.filters);
+    rate(s.speed);
+    jump(target);
+    return true;
+  }
   const records = useMemo(() => {
     const start = new Date(a + "T00:00").getTime(),
       end = new Date(b + "T23:59:59.999").getTime();
-    return rows.filter(
-      (e) =>
-        e.time >= start &&
-        e.time <= end &&
-        (source === "all" || !!e.ban === (source === "bans")),
-    );
-  }, [a, b, source, rows]);
+    return items.filter((e) => e.time >= start && e.time <= end);
+  }, [a, b, items]);
   const selected = records[index],
     total = records.length;
   const mapped = useMemo(() => records.filter(located).length, [records]);
@@ -77,7 +112,11 @@ export function Replay({ all, bans, mapProps, demo, cases }) {
   const position =
     selected && [selected.city, selected.country].filter(Boolean).join(", ");
   return (
-    <section className="replay" aria-label="Historical replay">
+    <section
+      ref={box}
+      className={"replay" + (cinema ? " cinema2" : "")}
+      aria-label="Historical replay"
+    >
       <div className="card replayControls">
         <div className="replayFilters">
           <select
@@ -106,11 +145,54 @@ export function Replay({ all, bans, mapProps, demo, cases }) {
               jump(0);
               dates([first, last]);
               filter("all");
+              setFilters({});
             }}
           >
             All history
           </button>
+          <button
+            className="btn"
+            onClick={() => {
+              if (cinema) {
+                if (document.fullscreenElement === box.current)
+                  document.exitFullscreen().catch(() => {});
+                screen(false);
+              } else {
+                screen(true);
+                box.current.requestFullscreen?.().catch(() => {});
+              }
+            }}
+          >
+            {cinema ? "Exit cinema" : "Cinema view"}
+          </button>
         </div>
+        {!cinema && (
+          <Explorer
+            {...{
+              rows,
+              items,
+              records,
+              filters,
+              setFilters,
+              source,
+              a,
+              b,
+              index,
+              speed,
+              restore,
+              jump,
+              dates,
+              masked,
+              demo,
+            }}
+          />
+        )}
+        {Object.values(filters).some(Boolean) && (
+          <small>
+            Active filters ·{" "}
+            {Object.values(filters).filter(Boolean).join(" / ")}
+          </small>
+        )}
         {selected ? (
           <>
             <ReplayChart {...{ records, index, jump, cases, demo, masked }} />
@@ -229,8 +311,13 @@ export function Replay({ all, bans, mapProps, demo, cases }) {
           {...mapProps}
           full
           replay
-          timeline={[source, a, b, index].join("/")}
-          p={{ ...mapProps.p, speed: speed || 8 }}
+          timeline={[source, a, b, JSON.stringify(filters), index].join("/")}
+          p={{
+            ...mapProps.p,
+            privacy: masked,
+            mask: masked,
+            speed: speed || 8,
+          }}
           playbackActive={playing}
           pauseReplay={() => play(false)}
           inspect={(e) => {

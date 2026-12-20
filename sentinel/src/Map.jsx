@@ -51,6 +51,7 @@ const base = (
     ))}
   </g>
 );
+export const miniMap = { land: base, project };
 const dots = (
   <g>
     {countries.map(([name, d]) => (
@@ -160,7 +161,7 @@ export function World({
   const motion = useRef(),
     origin = useRef();
   const wide = size.width >= 790;
-  const calm = p.calm || reduced;
+  const calm = p.calm || p.eco || reduced;
   const camera = useRef(angle);
   camera.current = angle;
   const followTarget =
@@ -238,6 +239,7 @@ export function World({
     cancelAnimationFrame(motion.current);
     if (
       p.calm ||
+      p.eco ||
       window.matchMedia("(prefers-reduced-motion: reduce)").matches
     ) {
       view(target);
@@ -920,6 +922,9 @@ export function World({
                   }
                   fill={color}
                 >
+                  {(replay || command) && !calm && (
+                    <circle className="arrive2" r="15" pointerEvents="none" />
+                  )}
                   {selection && highlight && point.members.has(highlight) && (
                     <circle
                       r={multiple ? 21 : 15}

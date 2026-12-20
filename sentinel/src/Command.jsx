@@ -3,6 +3,8 @@ import {
   MonitorPlay,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   Pause,
   Play,
   X,
@@ -15,11 +17,14 @@ import {
   Globe2,
   History,
 } from "lucide-react";
+import { Layout, Inspector, Ranking, Feed, Radar, Trends } from "./Studio";
 import { World } from "./Map";
 import { NetworkGroups } from "./Workspace";
 import { daily, banRecords, timeBins, bookmarkKeys } from "./insights.mjs";
 import { Badge, num, ago, Flag } from "./ui";
 import { day, replayHistory } from "../shared.mjs";
+
+const compactRows = 7;
 
 export function Briefing({ state, go, open, wall = false, masked = false }) {
   const [offset, select] = useState(0);
@@ -115,10 +120,30 @@ export function Briefing({ state, go, open, wall = false, masked = false }) {
 }
 
 function Metric({ name, value, note, warn }) {
+  const [display, setDisplay] = useState(value);
+  useEffect(() => {
+    if (display === value) return;
+    if (
+      document.documentElement.dataset.calm === "true" ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      setDisplay(value);
+      return;
+    }
+    let frame;
+    const start = performance.now();
+    function count(t) {
+      const f = Math.min(1, Math.max(0, (t - start) / 360));
+      setDisplay(Math.round(display + (value - display) * (1 - (1 - f) ** 3)));
+      if (f < 1) frame = requestAnimationFrame(count);
+    }
+    frame = requestAnimationFrame(count);
+    return () => cancelAnimationFrame(frame);
+  }, [value]);
   return (
     <div className={"opsStat" + (warn ? " alertStat" : "")}>
       <span>{name}</span>
-      <strong key={value}>{num(value)}</strong>
+      <strong key={value}>{num(display)}</strong>
       <small>{note}</small>
     </div>
   );
@@ -137,7 +162,7 @@ export function Command({
   const [scene, pick] = useState(0),
     [running, cycle] = useState(true),
     [delay, rate] = useState(20);
-  const [mode, switchMap] = useState("Globe");
+  const [mode, switchMap] = useState(mapProps.p.eco ? "Theme" : "Globe");
   const box = useRef();
   const { all, health, totals, demo } = state;
   const masked = wall || mapProps.p.mask || mapProps.p.privacy;
@@ -152,6 +177,7 @@ export function Command({
   );
   const bans = useMemo(() => banRecords(state.bans), [state.bans]);
   const [source, choose] = useState("auto");
+  const [allReviews, setAllReviews] = useState(false);
   const reviewed = useMemo(
     () => replayHistory([], state.bans?.items).rows.reverse(),
     [state.bans],
@@ -159,16 +185,34 @@ export function Command({
   const showBans =
     reviewed.length > 0 &&
     (source === "bans" || (source === "auto" && !recent.length));
-  const visible = showBans ? reviewed : recent;
+  const [peek, inspect] = useState(null),
+    [country, changeCountry] = useState("");
+  useEffect(() => {
+    if (masked) inspect(null);
+  }, [masked]);
+  useEffect(() => changeCountry(""), [source, showBans]);
+  const layer = showBans ? reviewed : recent;
+  const visible = useMemo(
+    () =>
+      !country || wall
+        ? layer
+        : layer.filter((e) => (e.country || "Unknown") === country),
+    [layer, country, wall],
+  );
   const latest = useMemo(() => {
     const unique = new Map();
-    for (const e of visible) if (!unique.has(e.ip)) unique.set(e.ip, e);
-    return [...unique.values()].slice(0, 7);
-  }, [visible]);
+    for (const e of visible) {
+      if (!unique.has(e.ip)) unique.set(e.ip, e);
+      if (!showBans && unique.size === compactRows) break;
+    }
+    return [...unique.values()];
+  }, [visible, showBans]);
+  const expandable = showBans && !wall && latest.length > compactRows;
+  const expanded = expandable && allReviews;
+  const rows = expanded ? latest : latest.slice(0, compactRows);
   function investigate(e) {
     if (masked) return;
-    if (e.ban) go(4, { sourceIp: e.ip });
-    else open(e);
+    inspect(e);
   }
   const stream = err
     ? "Disconnected"
@@ -219,7 +263,7 @@ export function Command({
       events={visible}
       open={investigate}
       reviewsOnly={showBans}
-      start={showBans ? visible.at(-1).time : state.now - day}
+      start={showBans ? (visible.at(-1)?.time ?? state.now) : state.now - day}
       end={state.now}
       p={{ ...mapProps.p, map: mode, mask: masked, privacy: masked }}
       config={{
@@ -267,25 +311,49 @@ export function Command({
           <Activity />
           {showBans ? "Recent ban reviews" : "Latest sources"}
         </h2>
-        <small>{showBans ? "By ban time" : "24 hours"}</small>
+        {expandable ? (
+          <button
+            className="btn"
+            aria-expanded={expanded}
+            aria-controls="command-review-rows"
+            onClick={() => setAllReviews(!expanded)}
+          >
+            {expanded ? <ChevronUp /> : <ChevronDown />}
+            {expanded ? "Show fewer" : "Show all " + num(latest.length)}
+          </button>
+        ) : (
+          <small>{showBans ? "By ban time" : "24 hours"}</small>
+        )}
       </div>
-      {latest.map((e) => (
-        <button disabled={masked} key={e.id} onClick={() => investigate(e)}>
-          <Flag cc={e.cc} />
-          <span>
-            <b>{e.country || "Unknown location"}</b>
-            <small>
-              {masked ? (e.ban ? "HA ban" : e.method) : e.ip} ·{" "}
-              {ago(e.time, now)}
-            </small>
-          </span>
-          {e.ban ? <small>HA ban</small> : <Badge e={e} />}
-        </button>
-      ))}
+      {expandable && (
+        <small>
+          By ban time · {num(rows.length)} of {num(latest.length)} IPs
+        </small>
+      )}
+      <div
+        id="command-review-rows"
+        className={expanded ? "expandedReviews" : undefined}
+      >
+        {rows.map((e) => (
+          <button disabled={masked} key={e.id} onClick={() => investigate(e)}>
+            <Flag cc={e.cc} />
+            <span>
+              <b>{e.country || "Unknown location"}</b>
+              <small>
+                {masked ? (e.ban ? "HA ban" : e.method) : e.ip} ·{" "}
+                {ago(e.time, now)}
+              </small>
+            </span>
+            {e.ban ? <small>HA ban</small> : <Badge e={e} />}
+          </button>
+        ))}
+      </div>
       {!visible.length && (
         <div className="quietScene">
           <Radio />
-          No recorded failures in the last 24 hours.
+          {country && !wall
+            ? "No matching sources."
+            : "No recorded failures in the last 24 hours."}
           {!!bans.length && !wall && (
             <button className="btn" onClick={() => go(2, { replay: true })}>
               Replay reviewed bans
@@ -295,6 +363,89 @@ export function Command({
       )}
     </section>
   );
+  const tiles = [
+    <div className="commandMap">
+      {!wall && (
+        <div className="mapChoice">
+          <button
+            aria-pressed={mode === "Globe"}
+            onClick={() => switchMap("Globe")}
+          >
+            <Globe2 />
+            Globe
+          </button>
+          <button
+            aria-pressed={mode === "Theme"}
+            onClick={() => switchMap("Theme")}
+          >
+            Flat map
+          </button>
+          {!!reviewed.length && (
+            <select
+              aria-label="Command map source"
+              value={source}
+              onChange={(e) => choose(e.target.value)}
+            >
+              <option value="auto">Auto</option>
+              <option value="recent">Last 24 hours</option>
+              <option value="bans">Reviewed bans</option>
+            </select>
+          )}
+        </div>
+      )}
+      {map}
+    </div>,
+    queue,
+    <section className="card opsCard trendCard">
+      <h2>
+        <Activity />
+        Activity by hour
+      </h2>
+      <HourChart
+        events={recent}
+        end={state.now}
+        onPick={!wall ? (a, b) => go(3, { a, b }) : null}
+      />
+    </section>,
+    <NetworkGroups
+      compact={wall}
+      records={visible}
+      masked={masked}
+      choose={(ip) => go(4, { sourceIp: ip })}
+    />,
+    <Briefing {...{ state, open, go, wall, masked }} />,
+    <section className="card opsCard">
+      <h2>
+        <ShieldAlert />
+        Incident queue
+      </h2>
+      {state.cases
+        .filter((c) => ["Open", "Investigating"].includes(c.stage))
+        .slice(0, 4)
+        .map((c) => (
+          <div key={c.id} className="evidenceLine">
+            <strong>{masked ? "Incident" : c.ip}</strong>
+            <span>
+              {c.attempts} attempts · {c.stage}
+            </span>
+            <b>{c.score}/100</b>
+          </div>
+        ))}
+      {!totals.active_incidents && <p>No open incidents.</p>}
+      <button className="btn" onClick={() => go(10)}>
+        Manage incidents
+        <ArrowRight />
+      </button>
+    </section>,
+    <Radar
+      recent={recent}
+      now={now}
+      calm={mapProps.p.calm || mapProps.p.eco}
+    />,
+    <Ranking items={layer} country={country} change={changeCountry} />,
+    <Trends state={state} />,
+    <Feed state={state} inspect={investigate} masked={masked} />,
+  ];
   return (
     <section
       ref={box}
@@ -387,102 +538,46 @@ export function Command({
           Alert threshold reached · Check unresolved events from the last hour
         </div>
       )}
-      {metrics}
-      <div className="commandScene" key={scene}>
-        {scene === 0 && (
-          <>
-            <div className="commandMap">
-              {!wall && (
-                <div className="mapChoice">
-                  <button
-                    aria-pressed={mode === "Globe"}
-                    onClick={() => switchMap("Globe")}
-                  >
-                    <Globe2 />
-                    Globe
-                  </button>
-                  <button
-                    aria-pressed={mode === "Theme"}
-                    onClick={() => switchMap("Theme")}
-                  >
-                    Flat map
-                  </button>
-                  {!!reviewed.length && (
-                    <select
-                      aria-label="Command map source"
-                      value={source}
-                      onChange={(e) => choose(e.target.value)}
-                    >
-                      <option value="auto">Auto</option>
-                      <option value="recent">Last 24 hours</option>
-                      <option value="bans">Reviewed bans</option>
-                    </select>
-                  )}
-                </div>
-              )}
-              {map}
-            </div>
-            {!wall && queue}
-          </>
-        )}
-        {(!wall || scene === 1) && (
-          <>
-            <section className="card opsCard trendCard">
-              <h2>
-                <Activity />
-                Activity by hour
-              </h2>
-              <HourChart
-                events={recent}
-                end={state.now}
-                onPick={!wall ? (a, b) => go(3, { a, b }) : null}
-              />
-            </section>
-            <NetworkGroups
-              compact={wall}
-              records={visible}
-              masked={masked}
-              choose={(ip) => go(4, { sourceIp: ip })}
-            />
-          </>
-        )}
-        {(!wall || scene === 2) && (
-          <>
-            <Briefing {...{ state, open, go, wall, masked }} />
-            {wall ? (
-              queue
-            ) : (
-              <section className="card opsCard">
-                <h2>
-                  <ShieldAlert />
-                  Incident queue
-                </h2>
-                {state.cases
-                  .filter((c) => ["Open", "Investigating"].includes(c.stage))
-                  .slice(0, 4)
-                  .map((c) => (
-                    <div key={c.id} className="evidenceLine">
-                      <strong>{masked ? "Incident" : c.ip}</strong>
-                      <span>
-                        {c.attempts} attempts · {c.stage}
-                      </span>
-                      <b>{c.score}/100</b>
-                    </div>
-                  ))}
-                {!totals.active_incidents && <p>No open incidents.</p>}
-                <button className="btn" onClick={() => go(10)}>
-                  Manage incidents
-                  <ArrowRight />
-                </button>
-              </section>
-            )}
-          </>
-        )}
-      </div>
+      <div className={warning ? "pulseRisk" : ""}>{metrics}</div>
+
+      {!wall && country && (
+        <button className="btn" onClick={() => changeCountry("")}>
+          Clear country · {country}
+        </button>
+      )}
+      {wall ? (
+        <div className="commandScene" key={scene}>
+          {scene === 0 ? (
+            tiles[0]
+          ) : scene === 1 ? (
+            <>
+              {tiles[2]}
+              {tiles[3]}
+            </>
+          ) : (
+            <>
+              {tiles[4]}
+              {queue}
+            </>
+          )}
+        </div>
+      ) : (
+        <Layout p={mapProps.p} update={mapProps.updateDevice}>
+          {tiles}
+        </Layout>
+      )}
+      {peek && !masked && (
+        <Inspector
+          e={peek}
+          state={state}
+          close={() => inspect(null)}
+          go={go}
+          open={open}
+        />
+      )}
     </section>
   );
 }
-
 function HourChart({ events, end, onPick }) {
   const bins = Array(24).fill(0),
     hour = day / 24;

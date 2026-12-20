@@ -239,6 +239,12 @@ test("local IP investigation, diagnostics and private report", async ({
     await expect(p.locator(".unban[open]")).toContainText(
       "Restart Home Assistant",
     );
+    const wizard = p.locator(".unban[open]");
+    await expect(wizard.getByText("Record review")).toBeDisabled();
+    await wizard.getByRole("checkbox").first().check();
+    await wizard.getByRole("checkbox").last().check();
+    await wizard.getByText("Record review").click();
+    await expect(wizard).toContainText("No policy changed");
     await p.getByText("Replay on attack map").click();
     await expect(p.locator(".replayFocus")).toContainText("HA ban");
     await expect(p.locator(".replayFocus time")).toHaveAttribute(
@@ -371,11 +377,9 @@ test("historical replay, pause, seek, dates and mobile layout", async ({
   await p.getByRole("button", { name: "Event map", exact: true }).click();
   await expect(p.getByLabel("Historical playback")).toBeVisible();
 });
-test("replay clusters pause, split, mask, seek and open a specific reviewed IP", async ({
-  page: p,
-}) => {
+async function loadReviews(p, count = 12) {
   // Synthetic saved reviews isolate the dashboard from live HA and external services.
-  const items = Array.from({ length: 12 }, (_, i) => ({
+  const items = Array.from({ length: count }, (_, i) => ({
     ip: "192.0.2." + (i + 1),
     eligible: true,
     banned: Date.UTC(2025, 0, i + 1, 12),
@@ -405,6 +409,54 @@ test("replay clusters pause, split, mask, seek and open a specific reviewed IP",
   await p.reload();
   await p.getByTitle("Command Center", { exact: true }).click();
   await expect(p.locator(".commandMap")).toContainText("Reviewed HA bans");
+  return items.map((item) => item.ip).reverse();
+}
+test("recent ban reviews expand by ban time, mask and open the oldest IP", async ({
+  page: p,
+}) => {
+  const expected = await loadReviews(p);
+  const list = p.locator(".watchList");
+  const rows = list.locator("#command-review-rows button");
+  const toggle = list.getByRole("button", { name: "Show all 12" });
+  await expect(list).toContainText("7 of 12 IPs");
+  await expect(rows).toHaveCount(7);
+  await toggle.press("Enter");
+  await expect(list).toContainText("12 of 12 IPs");
+  await expect(rows).toHaveCount(12);
+  await expect(rows).toContainText(expected);
+  const collapse = list.getByRole("button", { name: "Show fewer" });
+  await expect(collapse).toHaveAttribute("aria-expanded", "true");
+  await p.getByTitle("Screenshot privacy").click();
+  await expect(list).not.toContainText("192.0.2.");
+  await expect(rows.last()).toBeDisabled();
+  await p.getByTitle("Screenshot privacy").click();
+  await collapse.click();
+  await expect(rows).toHaveCount(7);
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await p.setViewportSize({ width: 390, height: 844 });
+  await toggle.click();
+  await expect(rows).toHaveCount(12);
+  expect(
+    await p.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+  ).toBeLessThanOrEqual(1);
+  await rows.last().click();
+  await p
+    .getByRole("dialog", { name: "Source inspection" })
+    .getByText("Open IP workspace")
+    .click();
+  await expect(p.locator(".sourceProfile code").first()).toHaveText(
+    expected.at(-1),
+  );
+});
+test("seven reviews fit without an expansion control", async ({ page: p }) => {
+  await loadReviews(p, 7);
+  await expect(p.locator("#command-review-rows button")).toHaveCount(7);
+  await expect(p.locator(".watchList [aria-expanded]")).toHaveCount(0);
+});
+test("replay clusters pause, split, mask, seek and open a specific reviewed IP", async ({
+  page: p,
+}) => {
+  await loadReviews(p);
   await p.getByText("Flat map", { exact: true }).click();
   await expect(p.locator(".commandMap .mapReadout")).toContainText(
     "12 IPs mapped",

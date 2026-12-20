@@ -222,6 +222,10 @@
 .watchList .opsHead {
   margin-bottom: 14px;
 }
+.expandedReviews {
+  max-height: 52rem;
+  overflow-y: auto;
+}
 .watchList button:not(:disabled):hover,
 .sourceChoice:hover,
 .sourceChoice[aria-pressed="true"],

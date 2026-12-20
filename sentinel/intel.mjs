@@ -242,6 +242,11 @@ export function intelligence(
         .map(async (p) => [p, await get(p, address, force)]),
     ).then((results) => {
       for (const [p, { data, status, at }] of results) {
+        if (status !== "Disabled") {
+          const key = p + " cache";
+          health[key] = (health[key] || 0) + Number(status === "Cached");
+          health[p + " checks"] = (health[p + " checks"] || 0) + 1;
+        }
         output.diagnostics[p] = status;
         if (data) {
           output.providers.push(p);

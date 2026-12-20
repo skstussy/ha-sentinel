@@ -1,3 +1,4 @@
+import { centre } from "./centre.mjs";
 import { casebook, snapshot, checks } from "./operations.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { defaults, day, classify } from "./shared.mjs";
@@ -58,8 +59,10 @@ export function database(
       action,
       target,
     );
+  const hub = centre(db, audit, () => config);
   // Save only the numeric/boolean verdicts. Cache hits retain the original timestamp.
   const saveSignal = q("INSERT OR IGNORE INTO reputation VALUES (?,?,?,?)");
+  let onVerdict;
   function remember(address, observations) {
     if (!observations || demo || addressKind(address) !== "public") return;
     for (const [provider, row] of Object.entries(observations)) {
@@ -74,11 +77,16 @@ export function database(
       for (const key of ["tor", "noise"])
         if (typeof row[key] === "boolean") fields[key] = row[key];
       if (Object.keys(fields).length)
-        saveSignal.run(address, provider, row.at, JSON.stringify(fields));
+        if (
+          saveSignal.run(address, provider, row.at, JSON.stringify(fields))
+            .changes
+        )
+          onVerdict?.(address, provider, { ...fields, at: row.at });
     }
   }
   function purge() {
     const cutoff = Date.now() - config.retention * day;
+    hub.purge(cutoff);
     q("DELETE FROM events WHERE time<?").run(cutoff);
     q("DELETE FROM reputation WHERE at<?").run(cutoff);
     q("DELETE FROM ban_reviews WHERE checked<?").run(cutoff);
@@ -129,6 +137,8 @@ export function database(
       all,
       totals: snapshot({ db, sensors, config }, health, native).values,
       cases: cases.list(),
+      files: hub.summary(),
+      registry: hub.registry(),
       archivedTests: q(
         "SELECT e.id,e.time,e.ip FROM archived_tests a JOIN events e ON e.id=a.id ORDER BY e.time DESC,e.id DESC",
       ).all(),
@@ -212,6 +222,8 @@ export function database(
   function action(body, actor, peer) {
     const { action, id, confirmed, minutes = 0 } = body;
     const address = ip(body.ip);
+    if (["case-file", "registry", "remove-registry"].includes(action))
+      return hub.change(body, actor);
     let target = "";
     if (action === "archive-test" || action === "restore-test") {
       if (confirmed !== true || !Number.isSafeInteger(id) || !address)
@@ -337,6 +349,10 @@ export function database(
   }
   return {
     db,
+    hub,
+    observeVerdicts(handler) {
+      onVerdict = handler;
+    },
     get config() {
       return config;
     },

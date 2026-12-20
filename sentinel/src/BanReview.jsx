@@ -4,6 +4,79 @@ import { Mask } from "./Customize";
 
 const date = (t) => (t == null ? "Unknown" : new Date(t).toLocaleString());
 
+function UnbanSteps({ ip, ingress, action, go }) {
+  const [device, verify] = useState(false),
+    [fixed, repair] = useState(false),
+    [ready, record] = useState(false);
+  return (
+    <details className="unban">
+      <summary>Unban in Home Assistant</summary>
+      <p>
+        Confirm ownership using independent session evidence. A shared IP may
+        represent multiple people. Restart Home Assistant after removing a
+        native ban.
+      </p>
+      <button className="btn" onClick={() => go(13, { sourceIp: ip })}>
+        Review case and device clues
+      </button>
+      <div className="stack2">
+        <label>
+          <input
+            type="checkbox"
+            checked={device}
+            onChange={(e) => {
+              verify(e.target.checked);
+              record(false);
+            }}
+          />
+          I verified the device and ban time
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={fixed}
+            onChange={(e) => {
+              repair(e.target.checked);
+              record(false);
+            }}
+          />
+          I fixed the credentials or stopped the failing client
+        </label>
+        <button
+          className="btn"
+          disabled={!device || !fixed || ready}
+          onClick={async () =>
+            record(await action("unban-review", { ip, confirmed: true }))
+          }
+        >
+          Record review
+        </button>
+        {ready && (
+          <>
+            <p>
+              Review saved. No policy changed. Open Configure in the HA Sentinel
+              integration, select this address and confirm. Restart Home
+              Assistant to apply. Check proxy blocks separately.
+            </p>
+            {ingress && (
+              <a
+                className="btn"
+                target="_top"
+                href="/config/integrations/integration/ha_sentinel"
+              >
+                Open HA Sentinel integration
+              </a>
+            )}
+          </>
+        )}
+      </div>
+      <small>
+        Requires companion 1.7.0 or later. Only a Home Assistant administrator
+        can remove this ban.
+      </small>
+    </details>
+  );
+}
 function Evidence({ review }) {
   return Object.entries(review).map(([name, { status, evidence, checked }]) => {
     const e = evidence || {};
@@ -193,33 +266,7 @@ export function BanReview({
           >
             View Sentinel events
           </button>
-          {!masked && (
-            <details className="unban">
-              <summary>Unban in Home Assistant</summary>
-              <p>
-                Verify the device and fix any saved password first. A shared IP
-                may represent multiple people.
-              </p>
-              <p>
-                Open the HA Sentinel integration, choose Configure, select this
-                IP and confirm. Restart Home Assistant to apply. If a proxy also
-                blocks this IP, unblock it under Access policies.
-              </p>
-              {ingress && !masked && (
-                <a
-                  className="btn"
-                  target="_top"
-                  href="/config/integrations/integration/ha_sentinel"
-                >
-                  Open HA Sentinel integration
-                </a>
-              )}
-              <p>
-                Requires companion 1.7.0 or later. Without it, remove only this
-                entry from ip_bans.yaml and restart Home Assistant.
-              </p>
-            </details>
-          )}
+          {!masked && <UnbanSteps {...{ ip, ingress, action, go }} />}
         </details>
       ))}
       {!items.length && <p>No matching bans</p>}

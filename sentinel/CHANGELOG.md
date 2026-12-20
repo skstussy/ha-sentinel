@@ -1,3 +1,13 @@
+# 2.0.0
+
+- Expand **Recent ban reviews** to see every dated, reviewed source. Inspect a source beside the map, filter by country, compare time windows and save a Command Center layout for each screen.
+- Open **Investigation Centre** for case files, device and network labels, watchlists, text attachments, decision history and redacted PDF summaries. A guided review leaves native unban confirmation with the HA administrator.
+- Explore historical activity with calendar intensity, side-by-side maps, network and risk filters, annotated sessions and cinema playback.
+- Check app and companion compatibility, local database freshness, stream delivery, backup status, cache use and rolling request budgets under **System Health**.
+- Mobile alerts hide IP addresses by default. First-seen, watchlist and reputation alerts, grouped notifications and scheduled provider checks are opt-in. Home Assistant remains the default theme. Midnight Sentinel remains selectable.
+
+Back up Sentinel before updating. Update the app in **Settings → Apps** and the companion in HACS. Restart Home Assistant after updating the integration. With companion snapshots enabled, allow two minutes for the version signal. Older companions cannot report their version. No new credentials or permissions are required.
+
 # 1.9.0
 
 - Monitor the live command center, switch to a rotating wall display and review local daily briefings. Home Assistant remains the default theme, with Midnight Sentinel selectable.

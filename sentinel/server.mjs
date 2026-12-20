@@ -39,6 +39,9 @@ export async function makeApp(env = process.env, args = process.argv) {
   });
   const health = new Proxy(
     {
+      appVersion: JSON.parse(
+        readFileSync(new URL("./package.json", import.meta.url)),
+      ).version,
       protected: demo || safe.length > 0,
       received: demo,
       connected: demo,
@@ -232,6 +235,11 @@ export async function makeApp(env = process.env, args = process.argv) {
       rev,
     });
   });
+  app.get("/api/file", (req, res) => {
+    const a = ip(req.query.ip);
+    if (!a) return res.sendStatus(400);
+    res.json(store.hub.file(a) || {});
+  });
   app.get("/api/reputation", (req, res) => {
     const address = ip(req.query.ip);
     if (!address) return res.status(400).json({ error: "Invalid address" });
@@ -267,6 +275,34 @@ export async function makeApp(env = process.env, args = process.argv) {
         if (error) return res.status(400).json({ error });
       }
       store.audit(req.actor, req.body.action);
+      return res.json({ ok: true });
+    }
+    if (req.body?.action === "unban-review") {
+      const address = ip(req.body.ip);
+      if (
+        req.body.confirmed !== true ||
+        !address ||
+        !live?.native.includes(address)
+      )
+        return res
+          .status(400)
+          .json({ error: "Review a current HA ban first." });
+      store.audit(req.actor, "Reviewed for unban · no policy change", address);
+      return res.json({ ok: true });
+    }
+    if (req.body?.action === "test-notification") {
+      if (
+        !live ||
+        req.body.confirmed !== true ||
+        !(await live.testNotification())
+      )
+        return res
+          .status(400)
+          .json({
+            error:
+              "Check saved notification targets or wait one minute before retrying.",
+          });
+      store.audit(req.actor, "Notification test");
       return res.json({ ok: true });
     }
     if (req.body?.action === "test-provider") {

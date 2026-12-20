@@ -1,0 +1,355 @@
+.stack2 .caseList button:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.studioGrid .opsHead small {
+  font-variant-numeric: tabular-nums;
+}
+.studioCell .watchList button:not(.btn),
+.stack2 .caseList .row2 {
+  animation: surfaceIn 0.25s ease-out;
+}
+.caseGrid,
+.duo2 {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.85fr) minmax(0, 1.7fr);
+  gap: 16px;
+  align-items: start;
+}
+.stack2,
+.caseList {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.stack2 > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.stack2 h2,
+.stack2 p {
+  margin: 0;
+}
+.stack2 label {
+  display: grid;
+  gap: 6px;
+  color: var(--subtle);
+  font-size: 13px;
+  min-width: 0;
+}
+.stack2 :is(input, select, textarea),
+.tools2 select {
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+  color: inherit;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px;
+  font: inherit;
+}
+.stack2 textarea {
+  resize: vertical;
+}
+.stack2 pre {
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 22rem;
+  overflow: auto;
+}
+.stack2 details {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.stack2 summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.caseList {
+  overflow: auto;
+  max-height: 24rem;
+  gap: 1px;
+}
+.tools2,
+.row2,
+.facts2,
+.radarWrap {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.tools2 {
+  align-items: end;
+}
+.tools2 label,
+.facts2 > span {
+  flex: 1 1 150px;
+}
+.tools2 .opsLinks > select {
+  width: auto;
+}
+.facts2 > span,
+.clues {
+  display: grid;
+  gap: 6px;
+  background: var(--touch);
+  border-radius: 10px;
+  padding: 14px;
+  min-width: 0;
+}
+.clues {
+  margin: 12px 0;
+  border-inline-start: 3px solid var(--accent);
+}
+.row2 {
+  width: 100%;
+  text-align: left;
+  justify-content: space-between;
+  padding: 12px 6px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.row2 > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.row2 > span {
+  flex: 1 1 120px;
+}
+.row2[draggable] {
+  cursor: grab;
+}
+.row2 b svg {
+  vertical-align: middle;
+  margin-right: 8px;
+}
+.row2 meter {
+  accent-color: var(--accent);
+  flex: 1;
+  min-width: 40px;
+}
+button.row2:hover,
+.row2[aria-pressed="true"],
+.tools2 .btn[aria-pressed="true"] {
+  background: var(--touch);
+  color: var(--accent);
+}
+.studioCell {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.spanBoth {
+  grid-column: 1/-1;
+}
+.radarWrap svg {
+  display: block;
+  height: auto;
+  aspect-ratio: 1;
+  color: var(--accent);
+  width: min(55%, 300px);
+  margin: auto;
+}
+.radarWrap > div {
+  flex: 1 1 135px;
+}
+.sweep2 {
+  animation: scanner2 8s linear infinite;
+}
+.ping2,
+.arrive2 {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: signal2 1.6s ease-out infinite;
+}
+.arrive2 {
+  opacity: 0;
+  animation-iteration-count: 1;
+  animation-duration: 0.7s;
+}
+@keyframes scanner2 {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes signal2 {
+  from {
+    transform: scale(0.4);
+    opacity: 0.55;
+  }
+  to {
+    transform: scale(2);
+    opacity: 0;
+  }
+}
+.pulseRisk .opsStat:first-child {
+  box-shadow: inset 0 0 0 1px #ff7059;
+  transition: box-shadow 0.45s;
+}
+.compareBars {
+  display: flex;
+  gap: 4px;
+  height: 145px;
+  border-bottom: 1px solid var(--line);
+  align-items: stretch;
+}
+.compareBars > div {
+  display: flex;
+  align-items: flex-end;
+  flex: 1;
+  gap: 1px;
+  background: color-mix(in srgb, var(--subtle) 5%, transparent);
+}
+.compareBars i {
+  flex: 1;
+  background: var(--accent);
+  border-radius: 4px 4px 0 0;
+  transition: height 0.5s;
+}
+.compareBars i:first-child {
+  background: var(--subtle);
+  opacity: 0.48;
+}
+dialog.peek2 {
+  margin: 0 0 0 auto;
+  max-width: 100vw;
+  width: 440px;
+  padding: 24px;
+  height: 100dvh;
+  max-height: 100dvh;
+  border-radius: 16px 0 0 16px;
+  overflow: auto;
+  animation: peek2 0.22s ease-out;
+}
+@keyframes peek2 {
+  from {
+    transform: translateX(25%);
+    opacity: 0;
+  }
+}
+.duo2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.duo2 svg {
+  display: block;
+  height: auto;
+  aspect-ratio: 1000 / 475;
+  width: 100%;
+  background: var(--touch);
+  border-radius: 10px;
+  margin: 10px 0;
+}
+.explore2 {
+  margin: 12px 0;
+}
+.explore2 > .btn {
+  align-self: flex-start;
+}
+.calendar2 {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  text-align: center;
+}
+.calendar2 button {
+  border-radius: 6px;
+  display: grid;
+  gap: 3px;
+  justify-items: center;
+  padding: 8px 0;
+  font-size: 12px;
+}
+.calendar2 button:disabled {
+  opacity: 0.5;
+}
+.replay.cinema2 {
+  position: fixed;
+  inset: 0;
+  z-index: 4000;
+  background: var(--bg);
+  padding: 12px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  animation: none;
+}
+.cinema2 > * {
+  flex-shrink: 0;
+}
+.cinema2 .world {
+  flex: 1 0 auto;
+}
+.cinema2 .atlas {
+  min-height: 45vh;
+}
+.cinema2 > p {
+  display: none;
+}
+html[data-theme="midnight"] .studioCell > .card,
+html[data-theme="midnight"] .caseGrid .card {
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--accent) 5%, var(--card)),
+    var(--card) 65%
+  );
+  border-color: color-mix(in srgb, var(--accent) 15%, var(--line));
+}
+@media (max-width: 850px) {
+  .caseGrid,
+  .duo2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .caseGrid .caseList {
+    max-height: 13rem;
+  }
+  .caseGrid > .stack2 {
+    display: contents;
+  }
+  .caseGrid > article {
+    grid-row: 2;
+  }
+  .tools2 .btn,
+  .tools2 select {
+    max-width: 100%;
+    white-space: normal;
+  }
+  .tools2 .opsLinks {
+    min-width: 0;
+  }
+  .row2 {
+    gap: 7px;
+  }
+  .compareBars {
+    gap: 2px;
+  }
+}
+html[data-calm="true"]
+  :is(
+    .sweep2,
+    .ping2,
+    .arrive2,
+    .peek2,
+    .compareBars i,
+    .heatCells,
+    .pulse,
+    .trail
+  ) {
+  animation: none !important;
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sweep2,
+  .ping2,
+  .arrive2,
+  .peek2,
+  .compareBars i {
+    animation: none !important;
+    transition: none !important;
+  }
+}

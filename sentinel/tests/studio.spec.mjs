@@ -1,0 +1,167 @@
+import { test, expect } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+test.beforeEach(async ({ page: p }) => {
+  p.on("pageerror", (e) => {
+    throw e;
+  });
+  await p.goto("/");
+  await expect(p.locator(".metric")).toHaveCount(5);
+});
+const nav = (p, name) => p.getByTitle(name, { exact: true }).click();
+test("case history, device label, attachment, redacted PDF and privacy", async ({
+  page: p,
+}) => {
+  await nav(p, "Investigation Centre");
+  const first = await p.locator(".caseGrid article h2").innerText();
+  await p.getByLabel("Case status").selectOption("Investigating");
+  await p.getByLabel("Investigation note").fill("Confidential sample");
+  await p
+    .getByLabel("Attach plain text")
+    .setInputFiles({
+      name: "sample.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("local attachment sample"),
+    });
+  await p.getByText("Save case").click();
+  await expect(p.locator(".caseGrid article")).toContainText(
+    "Confidential sample",
+  );
+  await p.getByText("Text attachment").click();
+  await expect(p.getByText("local attachment sample")).toBeVisible();
+  const [download] = await Promise.all([
+    p.waitForEvent("download"),
+    p.getByText("Redacted PDF").click(),
+  ]);
+  const pdf = (await readFile(await download.path())).toString();
+  expect(pdf.startsWith("%PDF-1.4")).toBeTruthy();
+  expect(pdf).toContain("Investigating");
+  expect(pdf).not.toContain(first);
+  expect(pdf).not.toMatch(/Confidential|attachment sample|sample.txt/);
+  await p.getByLabel("Local label").fill("Fixture tablet");
+  await p.getByText("Add entry").click();
+  await expect(p.locator(".clues").first()).toContainText("Fixture tablet");
+  await p.getByTitle("Screenshot privacy").click();
+  await expect(p.locator("body")).not.toContainText("Fixture tablet");
+  await expect(p.locator("body")).not.toContainText("Confidential sample");
+  await p.getByTitle("Screenshot privacy").click();
+  await p.setViewportSize({ width: 360, height: 820 });
+  await expect(p.getByText("Redacted PDF")).toBeVisible();
+  expect(
+    await p.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+  ).toBeLessThanOrEqual(1);
+});
+test("command layout, country filters, inspection and low resource controls", async ({
+  page: p,
+}) => {
+  await nav(p, "Command Center");
+  await expect(p.locator(".radarWrap")).toBeVisible();
+  expect(
+    (await p.locator(".radarWrap svg").boundingBox()).height,
+  ).toBeGreaterThan(100);
+  await p.getByLabel("Trend period").selectOption("168");
+  await expect(p.locator(".compareBars>div")).toHaveCount(24);
+  await p
+    .locator(".studioCell")
+    .filter({ has: p.getByRole("heading", { name: "Countries", exact: true }) })
+    .locator("button.row2")
+    .first()
+    .click();
+  await expect(p.getByText(/Clear country/)).toBeVisible();
+  await p.locator("#command-review-rows button").first().click();
+  await expect(p.getByRole("dialog")).toBeVisible();
+  await p.keyboard.press("Escape");
+  await p.getByText("Arrange widgets").click();
+  await p.getByText("Hide Radar").click();
+  await expect(p.locator(".radarWrap")).toHaveCount(0);
+  await p.getByLabel("Full width Sources", { exact: true }).click();
+  await p.getByLabel("Move up Sources", { exact: true }).click();
+  await expect(p.locator(".studioCell").first()).toHaveClass(/spanBoth/);
+  await p.reload();
+  await nav(p, "Command Center");
+  await expect(
+    p.locator(".studioCell").first().locator(".watchList"),
+  ).toBeVisible();
+  await p.getByLabel("Command layout").selectOption("Tablet");
+  await expect(p.locator(".radarWrap")).toBeVisible();
+  await nav(p, "Settings");
+  await p.getByLabel("Low resource mode").check();
+  await nav(p, "Command Center");
+  await expect(p.locator(".sweep2")).toHaveCount(0);
+  await expect(p.getByText("Flat map", { exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});
+test("calendar, period comparison, filters, cinematic mode and annotated replay restore", async ({
+  page: p,
+}) => {
+  const enter = async () => {
+    await nav(p, "Command Center");
+    await p.getByRole("button", { name: "Replay", exact: true }).click();
+    await p.getByText("Explore & compare").click();
+  };
+  await enter();
+  await expect(p.locator(".duo2 svg")).toHaveCount(2);
+  expect(
+    (await p.locator(".duo2 svg").first().boundingBox()).height,
+  ).toBeGreaterThan(100);
+  for (const k of ["country", "network", "provider", "risk"]) {
+    const select = p.getByLabel("Replay " + k, { exact: true });
+    await select.selectOption({ index: 1 });
+    await expect(p.locator(".replayFocus")).toBeVisible();
+    await select.selectOption({ index: 0 });
+  }
+  await p.locator(".calendar2 button:enabled").first().click();
+  await p.getByLabel("Replay position").press("End");
+  const original = await p
+    .locator(".replayFocus time")
+    .getAttribute("datetime");
+  await p.getByLabel("Session annotation").fill("Synthetic point");
+  await p.getByText("Save replay session").click();
+  await p.reload();
+  await enter();
+  await p.getByText("Synthetic point").click();
+  await expect(p.locator(".replayFocus time")).toHaveAttribute(
+    "datetime",
+    original,
+  );
+  await p.getByText("Remove session").click();
+  await p.getByText("Cinema view").click();
+  await expect(p.locator(".cinema2 .atlas")).toBeVisible();
+  await p.getByText("Exit cinema").click();
+  await expect(p.locator(".cinema2")).toHaveCount(0);
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.getByText("Explore & compare").click();
+  expect(
+    await p.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+  ).toBeLessThanOrEqual(1);
+});
+test("installed versions are honest about missing, stale or mismatched signals", async ({
+  page: p,
+}) => {
+  await nav(p, "System Health");
+  await expect(p.getByText("Snapshots disabled")).toBeVisible();
+  for (const [version, age, expected] of [
+    ["1.9.0", 0, "Version mismatch"],
+    ["2.0.0", 180000, "No recent version signal"],
+    ["2.0.0", 0, "Versions match"],
+  ]) {
+    await p.route("**/api/state?*", async (route) => {
+      const response = await route.fetch(),
+        json = await response.json();
+      if (json.all) {
+        json.config.companion = true;
+        json.health.companionSeen = json.now - age;
+        json.health.companionVersion = version;
+      }
+      await route.fulfill({ response, json });
+    });
+    await p.reload();
+    await nav(p, "System Health");
+    await expect(p.getByText(expected, { exact: false })).toBeVisible();
+    await p.unroute("**/api/state?*");
+  }
+  await nav(p, "Notifications");
+  await expect(p.getByLabel("Hide addresses on mobile alerts")).toBeChecked();
+  await expect(p.getByText("Send delivery test")).toBeDisabled();
+});

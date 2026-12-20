@@ -436,6 +436,13 @@ test("HA WebSocket handshake, reconnect, warnings, native bans, six sensors and 
       const m = JSON.parse(buf);
       if (m.type === "auth" && m.access_token === "fake")
         send({ type: "auth_ok" });
+      if (m.event_type === "ha_sentinel_version") {
+        send({
+          id: m.id,
+          type: "event",
+          event: { event_type: m.event_type, data: { version: "2.0.0" } },
+        });
+      }
       if (m.event_type === "system_log_event") {
         send({ id: 1, type: "result", success: true });
         for (let i = 0; i < 2; i++)
@@ -477,7 +484,10 @@ test("HA WebSocket handshake, reconnect, warnings, native bans, six sensors and 
     );
     assert.match(buttons[2].uri, /sentinel=1-block$/);
     const response = await listenForTest();
-    assert.equal((await response.json()).policy[0].status, "native");
+    const updated = await response.json();
+    assert.equal(updated.policy[0].status, "native");
+    assert.equal(updated.health.companionVersion, "2.0.0");
+    assert.ok(updated.health.companionSeen > 0);
     for (const peer of socket.clients) peer.close();
     for (let i = 0; i < 180 && backend.store.source(source).length < 4; i++)
       await sleep(100);

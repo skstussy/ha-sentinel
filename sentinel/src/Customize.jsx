@@ -32,6 +32,9 @@ const defaults = {
   density: "Comfortable",
   size: 100,
   calm: false,
+  eco: false,
+  station: "Desktop",
+  layouts: {},
   mask: false,
   privacy: false,
   order: [0, 1, 2, 3, 4, 5],
@@ -129,7 +132,7 @@ function sync(p) {
   if (p.accent) palette.accent = p.accent;
   for (const [k, v] of Object.entries(palette))
     root.style.setProperty("--" + k, v);
-  root.dataset.calm = p.calm;
+  root.dataset.calm = p.calm || p.eco;
   root.dataset.density = p.density;
   root.dataset.private = p.privacy;
   root.dataset.mask = p.mask || p.privacy;
@@ -220,6 +223,7 @@ export function Appearance({ p, update }) {
       </label>
       {Object.entries({
         calm: "Reduce motion",
+        eco: "Low resource mode · static globe and simpler effects",
         mask: "Mask IP addresses",
         privacy: "Screenshot privacy · hide identifiers, notes and home marker",
       }).map(([k, label]) => (

@@ -1,3 +1,4 @@
+import { worse } from "./centre.mjs";
 import { quiet, due, snapshot } from "./operations.mjs";
 import { addressKind, parseLog } from "./security.mjs";
 import { providerTestIP } from "./shared.mjs";
@@ -33,7 +34,7 @@ export async function connect(store, health, env, opts) {
     native = [],
     heartbeat,
     lastPong = 0,
-    ping = 2;
+    ping = 3;
   async function post(path, payload) {
     if (!base || !token) {
       health.delivery = "HA credentials required";
@@ -51,12 +52,13 @@ export async function connect(store, health, env, opts) {
         redirect: "error",
       });
       health[path.split("/")[0]] = r.ok ? "Delivered" : "HTTP " + r.status;
+      return r.ok;
     } catch {
       health.delivery = "Connection error";
     }
   }
   const notified = new Map();
-  function route(message, event = null, urgent = false) {
+  function route(message, event = null, urgent = false, privateText = message) {
     const c = store.config;
     if (!urgent && quiet(c, Date.now())) return;
     const data = {
@@ -84,13 +86,73 @@ export async function connect(store, health, env, opts) {
     if (c.mobile)
       post("services/notify/" + c.mobile, {
         ...data,
+        message: c.redactMobile ? privateText : message,
         data: { actions, ...(urgent ? { priority: "high", ttl: 0 } : {}) },
       });
   }
+  let batch = 0,
+    batchStart = 0;
+  function reputation(address, provider, obs) {
+    if (stopped || !obs || store.policy(address)?.status === "trusted") return;
+    const previous = store
+      .reputation(address)
+      .find((x) => x.provider === provider && x.at < obs.at);
+    if (worse(previous, obs)) {
+      const latest = store.db
+        .prepare(
+          "SELECT max(at) latest FROM reputation WHERE ip=? AND provider=?",
+        )
+        .get(address, provider).latest;
+      if (latest !== obs.at) return;
+      store.audit("system", "Reputation worsened · " + provider, address);
+      if (
+        store.config.reputationAlerts &&
+        due(store, "rep-" + provider, 300000, Date.now())
+      )
+        route(
+          "Reputation worsened · " + provider + " · " + address,
+          null,
+          false,
+          "Reputation worsened · " + provider,
+        );
+    }
+  }
+  store.observeVerdicts(reputation);
   function alert(e) {
     const c = store.config;
+    if (store.policy(e.ip)?.status === "trusted") return;
+    const reasons = [];
     if (
-      e.score < c.threshold ||
+      c.firstCountry &&
+      e.cc &&
+      !store.db
+        .prepare("SELECT 1 FROM monitor_events WHERE cc=? AND id<? LIMIT 1")
+        .get(e.cc, e.id)
+    )
+      reasons.push("First country in retained history");
+    if (
+      c.firstNetwork &&
+      e.asn &&
+      !store.db
+        .prepare(
+          "SELECT 1 FROM monitor_events WHERE CAST(json_extract(data,'$.asn') AS TEXT)=? AND id<? LIMIT 1",
+        )
+        .get(String(e.asn), e.id)
+    )
+      reasons.push("First ASN in retained history");
+    if (
+      c.watchAlerts &&
+      store.hub.match(e).some((x) => x.kind.startsWith("Watch"))
+    )
+      reasons.push("Watchlist match");
+
+    if (reasons.length) store.audit("system", reasons.join(" · "), e.ip);
+    sendAlert(e, reasons);
+  }
+  function sendAlert(e, reasons) {
+    const c = store.config;
+    if (
+      (!reasons.length && e.score < c.threshold) ||
       store.policy(e.ip)?.status === "trusted" ||
       (notified.get(e.ip)?.at > Date.now() - 300000 &&
         !(c.escalation && e.score >= 80 && notified.get(e.ip).score < 80))
@@ -106,7 +168,20 @@ export async function connect(store, health, env, opts) {
       " (inferred) · " +
       e.score +
       "/100";
-    route(message, e, c.escalation && e.score >= 80);
+    const urgent = c.escalation && e.score >= 80;
+    const suffix = reasons.length ? " · " + reasons.join(" · ") : "";
+    if (c.consolidate && !urgent) {
+      if (!quiet(c, Date.now())) {
+        if (!batch) batchStart = Date.now();
+        batch++;
+      }
+    } else
+      route(
+        message + suffix,
+        e,
+        urgent,
+        "Failed authentication · " + e.score + "/100" + suffix,
+      );
     if (c.trigger)
       post("events/ha_sentinel_alert", {
         ip: e.ip,
@@ -146,7 +221,7 @@ export async function connect(store, health, env, opts) {
         const m = JSON.parse(data);
         if (m.type === "auth_required")
           ws.send(JSON.stringify({ type: "auth", access_token: token }));
-        if (m.type === "auth_ok")
+        if (m.type === "auth_ok") {
           ws.send(
             JSON.stringify({
               id: 1,
@@ -154,6 +229,23 @@ export async function connect(store, health, env, opts) {
               event_type: "system_log_event",
             }),
           );
+          ws.send(
+            JSON.stringify({
+              id: 2,
+              type: "subscribe_events",
+              event_type: "ha_sentinel_version",
+            }),
+          );
+        }
+        if (
+          m.type === "event" &&
+          m.id === 2 &&
+          m.event?.event_type === "ha_sentinel_version" &&
+          /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(m.event.data?.version)
+        ) {
+          health.companionVersion = m.event.data.version;
+          health.companionSeen = Date.now();
+        }
         if (m.type === "result" && m.id === 1) {
           health.connected = !!m.success;
           health.stream = m.success
@@ -171,6 +263,7 @@ export async function connect(store, health, env, opts) {
             receive(input);
             if (addressKind(input.ip) !== "documentation") {
               health.received = true;
+              health.lastDelivery = Date.now();
               health.stream = "Receiving failed logins";
             }
           }
@@ -215,6 +308,12 @@ export async function connect(store, health, env, opts) {
     }
     if (stopped) return;
     const c = store.config;
+    if (batch && Date.now() - batchStart >= 60000) {
+      route(batch + " grouped security alerts · Review activity in Sentinel.");
+      batch = 0;
+    }
+    await store.hub.recheck(intel, store.remember, () => stopped);
+    if (stopped) return;
     if (c.companion)
       await post(
         "events/ha_sentinel_snapshot",
@@ -236,6 +335,22 @@ export async function connect(store, health, env, opts) {
             "SELECT count(*) n,count(distinct ip) sources FROM monitor_events WHERE time>=?",
           )
           .get(now - days * 86400000);
+        const bars = Array(12).fill(0);
+        if (c.briefingChart)
+          for (const row of store.db
+            .prepare(
+              "SELECT time FROM monitor_events WHERE time>=? AND time<=?",
+            )
+            .iterate(now - days * 86400000, now))
+            bars[
+              Math.min(
+                11,
+                Math.floor(
+                  (row.time - now + days * 86400000) / (days * 7200000),
+                ),
+              )
+            ]++;
+        const peak = Math.max(...bars, 1);
         route(
           "Last " +
             days * 24 +
@@ -243,7 +358,17 @@ export async function connect(store, health, env, opts) {
             totals.n +
             " failed requests from " +
             totals.sources +
-            " sources.",
+            " sources." +
+            (c.briefingChart
+              ? "\n" +
+                bars
+                  .map((n) => " ▁▂▃▄▅▆▇█"[Math.ceil((n * 8) / peak)])
+                  .join("") +
+                " · " +
+                days * 2 +
+                "h bins · peak " +
+                Math.max(...bars)
+              : ""),
         );
       }
     }
@@ -271,9 +396,36 @@ export async function connect(store, health, env, opts) {
   const interval = setInterval(sync, 45000);
   return {
     receive,
+    async testNotification() {
+      const c = store.config;
+      if (
+        !(c.mobile || c.notify) ||
+        !due(store, "delivery-test", 60000, Date.now())
+      )
+        return false;
+      const data = {
+        title: "HA Sentinel · Test",
+        message: "Delivery check only. No security event.",
+      };
+      const targets = [];
+      if (c.notify)
+        targets.push(
+          post("services/persistent_notification/create", {
+            ...data,
+            notification_id: "ha_sentinel_test",
+          }),
+        );
+      if (c.mobile) targets.push(post("services/notify/" + c.mobile, data));
+      return (await Promise.all(targets)).every(Boolean);
+    },
     expired(addresses) {
       if (store.config.expiryAlerts && addresses.length)
-        route("Temporary block expired · " + addresses.slice(0, 8).join(", "));
+        route(
+          "Temporary block expired · " + addresses.slice(0, 8).join(", "),
+          null,
+          false,
+          "Temporary block expired.",
+        );
     },
     reviews,
     usage: budget.usage,
@@ -326,6 +478,7 @@ export async function connect(store, health, env, opts) {
     },
     stop() {
       stopped = true;
+      store.observeVerdicts(null);
       reviews.cancel();
       geo.stop();
       clearInterval(interval);

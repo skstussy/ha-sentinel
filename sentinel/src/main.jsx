@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  Activity,
   LayoutDashboard,
   Radio,
   Globe2,
@@ -57,6 +58,9 @@ import "@fontsource/jetbrains-mono/400.css";
 import "./style.css";
 import "./themes.css";
 import "./command.css";
+import "./studio.css";
+import { Centre } from "./Centre";
+import { Health as SystemHealth } from "./Studio";
 import { Command, Briefing } from "./Command.jsx";
 import { Workspace } from "./Workspace.jsx";
 import {
@@ -90,6 +94,8 @@ const pages = [
   "Incidents",
   "Activity Log",
   "Command Center",
+  "Investigation Centre",
+  "System Health",
 ];
 const icons = [
   LayoutDashboard,
@@ -105,6 +111,8 @@ const icons = [
   FolderSearch,
   ScrollText,
   MonitorPlay,
+  FolderSearch,
+  Activity,
 ];
 const date = (t) =>
   new Date(t).toLocaleString("en-GB", {
@@ -405,7 +413,7 @@ function App() {
           </button>
         </div>
         <nav>
-          {[0, 12, 1, 2, 3, 10, 4, 5, 6, 7, 8, 11, 9].map((i) => {
+          {[0, 12, 1, 2, 3, 10, 13, 4, 5, 6, 7, 8, 11, 14, 9].map((i) => {
             const p = pages[i];
             let Icon = icons[i];
             return (
@@ -673,6 +681,14 @@ function App() {
             )}
           </>
         )}
+        {page === 13 && (
+          <Centre
+            initial={filter.sourceIp}
+            masked={p.mask || p.privacy}
+            {...{ state, action, go, api }}
+          />
+        )}
+        {page === 14 && <SystemHealth state={state} />}
         {page === 12 && (
           <Command
             {...{ state, mapProps, go, open, now, err, wall, setWall }}
@@ -1574,7 +1590,7 @@ function SettingsForm({ page, config, health, demo, action, usage }) {
         if (
           c.retention >= config.retention ||
           window.confirm(
-            "Permanently delete events and audit entries older than " +
+            "Permanently delete events, case files, reviews and audit entries older than " +
               c.retention +
               " days?",
           )
@@ -1652,6 +1668,57 @@ function SettingsForm({ page, config, health, demo, action, usage }) {
           {field("notify", "Persistent notifications", "checkbox")}
           {field("mobile", "Mobile notify service (mobile_app_…)", "text")}
           {field("threshold", "Minimum threat score")}
+          {field("redactMobile", "Hide addresses on mobile alerts", "checkbox")}
+          {field(
+            "firstCountry",
+            "Alert on first country in retained events",
+            "checkbox",
+          )}
+          {field(
+            "firstNetwork",
+            "Alert on first ASN in retained events",
+            "checkbox",
+          )}
+          {field("watchAlerts", "Alert on watchlist matches", "checkbox")}
+          {field(
+            "reputationAlerts",
+            "Alert when retained reputation worsens",
+            "checkbox",
+          )}
+          {field(
+            "consolidate",
+            "Group nonurgent alerts for about a minute",
+            "checkbox",
+          )}
+          {field(
+            "briefingChart",
+            "Add activity chart to daily and weekly summaries",
+            "checkbox",
+          )}
+          <p>
+            Mobile preview ·{" "}
+            {c.consolidate
+              ? "3 grouped security alerts"
+              : c.redactMobile
+                ? "Failed authentication · 65/100"
+                : "Failed authentication from 192.0.2.1 · Invalid login (inferred) · 65/100"}
+          </p>
+          <button
+            type="button"
+            className="btn"
+            disabled={demo || !!draft || !(c.mobile || c.notify)}
+            onClick={() =>
+              window.confirm(
+                "Send a generic test to the saved Home Assistant notification destinations now?",
+              ) && action("test-notification", { confirmed: true })
+            }
+          >
+            Send delivery test
+          </button>
+          <small>
+            Save destinations first. Tests bypass quiet hours and never create a
+            failure.
+          </small>
           {field("trigger", "Fire ha_sentinel_alert events", "checkbox")}
           {field("companion", "HACS companion snapshots", "checkbox")}
           {!c.companion &&
@@ -1701,7 +1768,12 @@ function SettingsForm({ page, config, health, demo, action, usage }) {
               <div className="line" key={k}>
                 {k}
                 <code>
-                  {["lastBackup", "lastProxyCheck"].includes(k)
+                  {[
+                    "lastBackup",
+                    "lastProxyCheck",
+                    "lastDelivery",
+                    "companionSeen",
+                  ].includes(k)
                     ? date(v)
                     : String(v)}
                 </code>

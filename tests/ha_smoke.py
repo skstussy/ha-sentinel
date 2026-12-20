@@ -42,11 +42,14 @@ async def run(path):
         values.update(
             failed_logins=37, last_attack="2026-01-01T12:00:00Z", monitoring_online=True
         )
+        versions = []
+        hass.bus.async_listen("ha_sentinel_version", lambda event: versions.append(event.data))
         hass.bus.async_fire(
             "ha_sentinel_snapshot",
             {"values": values, "last": [{"id": 1, "ip": "omitted"}]},
         )
         await hass.async_block_till_done()
+        assert versions == [{"version": "2.0.0"}]
         assert hass.states.get(key).state == "37"
         assert hass.states.get(key).attributes["last"] == [{"id": 1}]
         assert (

@@ -196,6 +196,7 @@ function DeviceCheck({ ip, at, events, cases }) {
   );
 }
 
+import { Clues } from "./Centre";
 function Profile({ ip, state, ban, open, go, api }) {
   const [loaded, set] = useState(null),
     [cap, more] = useState(5);
@@ -272,7 +273,11 @@ function Profile({ ip, state, ban, open, go, api }) {
           HA ban<b>{ban ? stamp(ban.time) : "None reviewed"}</b>
         </span>
       </div>
+      <Clues {...{ state, ip, rows, ban }} />
       <div className="opsLinks">
+        <button className="btn" onClick={() => go(13, { sourceIp: ip })}>
+          Open case file
+        </button>
         {head && (
           <button className="btn" onClick={() => open(head)}>
             Latest event
