@@ -15,6 +15,19 @@ jobs:
           node-version: "24"
       - run: npm ci
       - run: npm run build
+      - name: Verify public MaxMind test fixtures outside the repository
+        run: |
+          set -eu
+          base=https://raw.githubusercontent.com/maxmind/MaxMind-DB/a8e055abd49b91043f32f2494c39ebfbf0b54d08/test-data
+          cd "$RUNNER_TEMP"
+          for name in GeoIP2-City-Test.mmdb GeoLite2-ASN-Test.mmdb; do
+            curl -fsSL --retry 3 -o "$name" "$base/$name"
+          done
+          sha256sum -c <<'SUMS'
+          1394af009121820d43b620fea19fc4b6f09141698091c00f70f225a982389035  GeoIP2-City-Test.mmdb
+          a0f9e8614ad582ba1af3eeb18ead666f73ad6e4cbd5280f80d5d4d95bbe6c3f1  GeoLite2-ASN-Test.mmdb
+          SUMS
+          echo "TEST_MMDB_DIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
       - run: npm test
       - run: npx playwright install --with-deps chromium
       - run: npm run ui

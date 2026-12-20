@@ -74,13 +74,33 @@ location = /_sentinel {
 3. Verify a 204 response for a permitted source before activating the directive. A 403 denies blocked or invalid sources. A missing or incorrect key returns 401. NGINX auth_request may deny access if Sentinel goes offline. Exclude the recovery path and confirm local access first. Check the last authenticated proxy request in Blocklist. This shows contact only and cannot prove every traffic path is protected.
 4. Investigate a source, select **Block IP**, choose a duration and confirm. Test from a separate authorized client. **Blocklist → Unblock → Confirm** reverses the policy. Temporary decisions expire on the next check even before periodic cleanup. To recover from a broken proxy configuration, remove the auth_request directive through the alternate management path, validate NGINX configuration and reload. Trust entries suppress Sentinel alerts and exclude that IP from the current score. They do not bypass HA authentication or native bans.
 
+## Automatic database updates
+
+The app reads binary MaxMind files locally. It needs no API key for manual files. Use your own licensed GeoLite2 City and ASN downloads and keep them current. The two editions work independently. Files and credentials are excluded from the release.
+
+For managed updates, open **Settings → Apps → HA Sentinel → Configuration**. Enter your MaxMind account ID and license key in `maxmind_account_id` and `maxmind_license_key`, turn on `geolite_auto_update`, save and restart the app. Standalone deployments use `MAXMIND_ACCOUNT_ID`, `MAXMIND_LICENSE_KEY` and `GEOLITE_AUTO_UPDATE=true`. Protect the configuration and backups. Never put secrets in a repository, report or issue.
+
+In live mode the updater checks both editions at startup, daily and on **Check databases**. It uses the [MaxMind download service](https://dev.maxmind.com/geoip/updating-databases/) and its HTTPS storage redirect. Account credentials go only to MaxMind. The download request contains no monitored IPs. Files in `/share` stay read-only. Managed downloads go to `/data/geolite` or the standalone data directory. The updater validates the edition before replacing a managed file and keeps the working copy if a download fails. The newer valid edition takes priority.
+
+Check build dates and failures under **Settings → Offline location and network**. If you replace a manual file, press **Check databases** to reload it. Enable **GeoLite2** separately and save. Turning off automatic downloads stops future checks against MaxMind. Maintain or remove old files according to the [GeoLite terms](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data/).
+
+## Investigations and simulations
+
+**Investigate IP** uses the selected retained event. Only public addresses are eligible. Local GeoLite2 has priority for location and ASN. Other enabled providers can fill gaps. The action reuses cached results and never attempts to connect to the source. **Refresh latest source intelligence** requests a fresh check for the newest event from that address. Providers can charge for requests.
+
+**Lookup diagnostics** shows the last recorded check for the event. Missing keys, denied access, expired quotas, absent databases, timeouts and empty results are distinct from disabled providers. Review observation times when a check fails. A completely unsuccessful refresh preserves the previous evidence.
+
+The investigation report is generated locally from the source's retained events. It includes the time range, peak risk, triggered rules, evidence and suggested checks. Confidence compares country, city, ASN and network flags from the selected event. A single source or unrelated fields cannot establish agreement. Any conflicting comparable field takes precedence over agreement. This describes consistency, not accuracy. Downloaded reports contain source IPs. Keep them private.
+
+Use **IP Intelligence → Isolated test mode** to preview single, repeated or conflicting results. Simulated map positions and provider data are synthetic. Clear the simulation or leave the page to discard it. No credentials are sent, and the preview cannot trigger alerts, change blocks or affect Home Assistant statistics. For repository tests, set `TEST_MMDB_DIR` to the folder holding the two public MaxMind test fixtures pinned in the validation workflow. The tests use controlled responses for external APIs.
+
 ## Intelligence and privacy
 
 External lookups are off by default. In Settings enable only providers whose disclosure rules, quotas and licenses you accept. Home Assistant app credential names are shown in parentheses. Enter secrets in app options or server environment only. Restart after changing credentials. No attempted user, endpoint, home coordinates or HA credential is sent to intelligence providers.
 
 | Provider | Configuration and available evidence |
 | --- | --- |
-| GeoLite2 | Mount licensed GeoLite2-City.mmdb and/or GeoLite2-ASN.mmdb in /share or set GEOLITE_CITY and GEOLITE_ASN. Local only. Update the files and restart to reload. |
+| GeoLite2 | Mount licensed GeoLite2-City.mmdb and/or GeoLite2-ASN.mmdb in /share or set GEOLITE_CITY and GEOLITE_ASN. Lookups stay local. See [automatic updates](#automatic-database-updates). |
 | AbuseIPDB | ABUSEIPDB_KEY (abuseipdb). Confidence, report count, ISP, usage type and Tor signal. |
 | IPinfo | IPINFO_TOKEN (ipinfo). Uses the authenticated legacy JSON endpoint. Location, ASN and privacy fields depend on plan access. |
 | VirusTotal | VIRUSTOTAL_KEY (virustotal). Malicious engine count, tags and ASN when present. |

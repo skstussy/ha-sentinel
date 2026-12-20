@@ -2,7 +2,7 @@ FROM node:24-bookworm-slim AS builder
 WORKDIR /opt/sentinel
 COPY package.json package-lock.json ./
 RUN npm ci --include=dev --no-audit --no-fund
-COPY index.html shared.mjs ./
+COPY index.html shared.mjs demo.mjs ./
 COPY src ./src
 COPY public ./public
 RUN npm run build && npm prune --omit=dev --no-audit --no-fund

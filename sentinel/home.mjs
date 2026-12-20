@@ -1,5 +1,6 @@
 import { quiet, due, snapshot } from "./operations.mjs";
 import { addressKind, parseLog, ip } from "./security.mjs";
+import { geoDatabases } from "./geo.mjs";
 import { intelligence } from "./intel.mjs";
 import { parse } from "yaml";
 import { readFile, stat } from "node:fs/promises";
@@ -12,7 +13,8 @@ export async function connect(store, health, env, opts) {
   const banfile = addon ? "/homeassistant/ip_bans.yaml" : env.HA_BAN_FILE;
   const wsURL =
     base?.replace(/^http/, "ws") + (addon ? "/websocket" : "/api/websocket");
-  const intel = intelligence(env, opts, health);
+  const geo = await geoDatabases(env, opts, health);
+  const intel = intelligence(env, opts, health, undefined, geo);
   let ws,
     retry,
     stopped = false,
@@ -264,12 +266,29 @@ export async function connect(store, health, env, opts) {
       if (store.config.expiryAlerts && addresses.length)
         route("Temporary block expired · " + addresses.slice(0, 8).join(", "));
     },
+    async checkGeo() {
+      await geo.check();
+    },
+    async investigate(id) {
+      const event = store.event(id);
+      if (
+        !event ||
+        addressKind(event.ip) !== "public" ||
+        !store.config.providers.length
+      )
+        return false;
+      const details = await intel(event.ip, store.config.providers);
+      if (stopped || !store.event(id)) return false;
+      if (details.diagnostics) store.enrich(event, details);
+      return true;
+    },
     async refresh(address) {
       const e = store.source(address)[0];
       if (!e) return false;
       const details = await intel(address, store.config.providers, true);
-      if (!details.providers?.length || stopped) return false;
+      if (stopped || !details.diagnostics) return false;
       store.enrich(e, details);
+      if (!details.providers.length) return false;
       return true;
     },
     get native() {
@@ -277,6 +296,7 @@ export async function connect(store, health, env, opts) {
     },
     stop() {
       stopped = true;
+      geo.stop();
       clearInterval(interval);
       clearInterval(heartbeat);
       clearTimeout(retry);

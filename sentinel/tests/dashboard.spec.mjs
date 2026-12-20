@@ -68,6 +68,21 @@ test("standalone authenticated empty state, private metadata and logout", async 
     await expect(p.getByText("Archived tests", { exact: true })).toHaveCount(0);
     await p.locator("nav").getByText("Overview").click();
     await expect(p.locator(".feed")).toContainText(simulated.ip);
+    await p.locator("nav").getByText("IP Intelligence").click();
+    const before = backend.store.sensors();
+    await p.getByLabel("Test scenario").selectOption("1");
+    await p.getByRole("button", { name: "Run simulation" }).click();
+    await expect(p.locator(".lab .brief")).toContainText("8 retained attempts");
+    await expect(p.locator(".lab .brief")).toContainText("Corroborated");
+    await expect(p.locator(".lab .pin")).toHaveCount(1);
+    await p.getByLabel("Test scenario").selectOption("2");
+    await p.getByRole("button", { name: "Run simulation" }).click();
+    await expect(p.locator(".lab .brief")).toContainText(
+      "Conflicting evidence",
+    );
+    await p.getByText("Clear simulation").click();
+    await expect(p.locator(".lab .brief")).toHaveCount(0);
+    expect(backend.store.sensors()).toEqual(before);
     await p.locator("nav").getByText("Settings").click();
     await p.getByText("Sign out").click();
     await expect(p.getByText("Sign in")).toBeVisible();
@@ -75,6 +90,68 @@ test("standalone authenticated empty state, private metadata and logout", async 
     server.close();
     backend.close();
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+test("local IP investigation, diagnostics and private report", async ({
+  page: p,
+}) => {
+  test.skip(!process.env.TEST_MMDB_DIR, "Public MaxMind test files required");
+  const { mkdtempSync, rmSync, readFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { once } = await import("node:events");
+  const { makeApp } = await import("../server.mjs");
+  const root = mkdtempSync(join(tmpdir(), "sentinel-offline-"));
+  const env = {
+    ADMIN_PASSWORD: "test-only-password-1234",
+    DATA_DIR: root,
+    GEOLITE_CITY: join(process.env.TEST_MMDB_DIR, "GeoIP2-City-Test.mmdb"),
+    GEOLITE_ASN: join(process.env.TEST_MMDB_DIR, "GeoLite2-ASN-Test.mmdb"),
+  };
+  const app = await makeApp(env, []);
+  const server = app.app.listen(0, "127.0.0.1");
+  try {
+    await once(server, "listening");
+    const event = app.store.record({
+      ip: "89.160.20.128",
+      method: "Web login",
+    });
+    await p.goto("http://127.0.0.1:" + server.address().port);
+    await p.getByPlaceholder("Administrator password").fill(env.ADMIN_PASSWORD);
+    await p.getByText("Sign in").click();
+    await p.locator("nav").getByText("Settings").click();
+    await expect(p.locator(".localData")).toContainText("GeoLite2 City");
+    await p.getByText("Check databases", { exact: true }).click();
+    await expect(p.locator(".localData")).toContainText("Last database check");
+    await p.getByRole("checkbox", { name: "GeoLite2", exact: true }).check();
+    await p.getByText("Save changes", { exact: true }).click();
+    await expect.poll(() => app.store.config.providers).toEqual(["GeoLite2"]);
+    await p.locator("nav").getByText("Overview").click();
+    await p.locator(".feed .event").first().click();
+    await p
+      .getByRole("button", { name: "Investigate IP", exact: true })
+      .click();
+    await expect(p.locator(".panel")).toContainText("Linköping");
+    await expect(p.locator(".panel")).toContainText("29518");
+    await p.getByText("Lookup diagnostics").click();
+    await expect(p.locator(".diagnostics")).toContainText("Local");
+    const downloaded = p.waitForEvent("download");
+    await p
+      .getByRole("button", { name: "Download report", exact: true })
+      .click();
+    const data = JSON.parse(
+      readFileSync(await (await downloaded).path(), "utf8"),
+    );
+    expect(data.network.asn).toBe(29518);
+    expect(data.selectedEvent).toBe(event.id);
+    expect(data.evidence.label).toBe("Single source");
+    expect(data.steps.length).toBeGreaterThan(0);
+    expect(data.policy).toBeUndefined();
+    expect(app.store.sensors().failed_logins).toBe(1);
+  } finally {
+    server.close();
+    app.close();
+    rmSync(root, { recursive: true, force: true });
   }
 });
 test("drill down, notes, confirmation, temporary block and rollback", async ({

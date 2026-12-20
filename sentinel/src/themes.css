@@ -454,3 +454,59 @@ summary {
     break-inside: avoid;
   }
 }
+.brief,
+.localData,
+.diagnostics {
+  margin: 18px 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.brief .row,
+.lab .row,
+.localData h3,
+.lab h2 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.brief h3,
+.localData h3,
+.lab h2 {
+  margin: 0;
+}
+.brief ul {
+  padding-left: 18px;
+  line-height: 1.6;
+}
+.brief h4 {
+  margin-bottom: 6px;
+}
+.lab .profileGrid {
+  margin-top: 18px;
+}
+.lab .brief {
+  margin: 0;
+}
+.lab select {
+  max-width: 100%;
+}
+.brief .line,
+.localData .line,
+.diagnostics .line {
+  gap: 8px;
+}
+.diagnostics summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.localData small {
+  display: block;
+  line-height: 1.6;
+}
+.localData a {
+  text-decoration: underline;
+}

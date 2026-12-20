@@ -1,7 +1,6 @@
-import maxmind from "maxmind";
 import { Resolver } from "node:dns/promises";
 import { external, ip, matches, networks } from "./security.mjs";
-import { day } from "./shared.mjs";
+import { day, confidence, providerNames } from "./shared.mjs";
 const labels = new Intl.DisplayNames("en", { type: "region" });
 const resolver = new Resolver({ timeout: 1500, tries: 1 });
 function shorten(s) {
@@ -18,7 +17,10 @@ async function request(url, headers = {}, plain = false) {
     signal: AbortSignal.timeout(4800),
     redirect: "error",
   });
-  if (!res.ok) throw Error("HTTP " + res.status);
+  if (!res.ok) {
+    await res.body?.cancel();
+    throw Error("HTTP " + res.status);
+  }
   let size = 0;
   const chunks = [];
   for await (const chunk of res.body) {
@@ -29,7 +31,14 @@ async function request(url, headers = {}, plain = false) {
   const body = Buffer.concat(chunks).toString();
   return plain ? body : JSON.parse(body);
 }
-export function intelligence(env, opts, health, fetchData = request) {
+export function intelligence(
+  env,
+  opts,
+  health,
+  fetchData = request,
+  geo,
+  dns = resolver,
+) {
   const keys = {
     IPinfo: opts.ipinfo || env.IPINFO_TOKEN,
     AbuseIPDB: opts.abuseipdb || env.ABUSEIPDB_KEY,
@@ -38,14 +47,10 @@ export function intelligence(env, opts, health, fetchData = request) {
   };
   for (const [name, key] of Object.entries(keys))
     health[name] = key ? "Key configured" : "No key";
-  const city = env.GEOLITE_CITY || "/share/GeoLite2-City.mmdb";
-  const asn = env.GEOLITE_ASN || "/share/GeoLite2-ASN.mmdb";
   const cache = new Map(),
     rates = new Map(),
     pending = new Map();
-  let cityDb,
-    asnDb,
-    exits,
+  let exits,
     expiry = 0,
     registries = {};
   async function lookup(provider, address) {
@@ -53,25 +58,11 @@ export function intelligence(env, opts, health, fetchData = request) {
       encoded = encodeURIComponent(address);
     if (provider in keys && !key) throw Error("No key");
     switch (provider) {
-      case "GeoLite2": {
-        if (!cityDb) cityDb = await maxmind.open(city).catch(() => null);
-        if (!asnDb) asnDb = await maxmind.open(asn).catch(() => null);
-        if (!cityDb && !asnDb) throw Error("Missing database");
-        const g = cityDb?.get(address),
-          a = asnDb?.get(address);
-        return {
-          city: g?.city?.names?.en,
-          region: g?.subdivisions?.[0]?.names?.en,
-          cc: g?.country?.iso_code,
-          lat: g?.location?.latitude,
-          lon: g?.location?.longitude,
-          zone: g?.location?.time_zone,
-          asn: a?.autonomous_system_number,
-          org: a?.autonomous_system_organization,
-        };
-      }
+      case "GeoLite2":
+        if (!geo) throw Error("Missing database");
+        return geo.lookup(address);
       case "Reverse DNS":
-        return { host: (await resolver.reverse(address))[0] };
+        return { host: (await dns.reverse(address))[0] };
       case "IPinfo": {
         const d = await fetchData("https://ipinfo.io/" + address + "/json", {
           Authorization: "Bearer " + key,
@@ -81,8 +72,8 @@ export function intelligence(env, opts, health, fetchData = request) {
           cc: d.country,
           city: d.city,
           region: d.region,
-          lat,
-          lon,
+          lat: d.loc ? lat : undefined,
+          lon: d.loc ? lon : undefined,
           zone: d.timezone,
           org: d.org?.replace(/^AS\d+\s*/, ""),
           asn: d.org?.match(/^AS(\d+)/)?.[1],
@@ -176,14 +167,22 @@ export function intelligence(env, opts, health, fetchData = request) {
     const k = p + ":" + address,
       now = Date.now(),
       entry = cache.get(k);
-    if (!force && entry?.until > now) return entry.result;
+    if (p === "GeoLite2") {
+      try {
+        return { data: await lookup(p, address), at: now, status: "Local" };
+      } catch {
+        return { status: "Check local databases" };
+      }
+    }
+    if (p in keys && !keys[p]) return { status: "Missing key" };
+    if (!force && entry?.until > now) return { ...entry, status: "Cached" };
     if (pending.has(k)) return pending.get(k);
-    const local = p === "GeoLite2" || (p === "Tor" && expiry > now);
+    const local = p === "Tor" && expiry > now;
     const recent = (rates.get(p) || []).filter((x) => x > now - 60000);
     const limit = p === "VirusTotal" ? 4 : p === "AbuseIPDB" ? 10 : 20;
     if (!local && recent.length >= limit) {
       health[p] = "Rate limited";
-      return;
+      return { status: "Rate limited" };
     }
     if (!local) {
       rates.set(p, recent.concat(now));
@@ -200,15 +199,27 @@ export function intelligence(env, opts, health, fetchData = request) {
       .then((result) => {
         health[p] = "Available";
         if (cache.size >= 8000) cache.delete(cache.keys().next().value);
-        cache.set(k, {
-          result,
+        const value = {
+          data: result,
           at: now,
           until: now + (p === "Tor" ? 3600000 : day),
-        });
-        return result;
+        };
+        cache.set(k, value);
+        return { ...value, status: "Checked" };
       })
-      .catch(() => {
-        health[p] = "Unavailable or no result";
+      .catch((error) => {
+        const status = /^HTTP (401|403)$/.test(error.message)
+          ? "Access denied"
+          : error.message === "HTTP 429"
+            ? "Rate limited"
+            : error.name === "TimeoutError"
+              ? "Timed out"
+              : error.message === "HTTP 404" ||
+                  ["ENODATA", "ENOTFOUND"].includes(error.code)
+                ? "No match"
+                : "Unavailable";
+        health[p] = status;
+        return { status };
       })
       .finally(() => pending.delete(k));
     pending.set(k, job);
@@ -216,18 +227,25 @@ export function intelligence(env, opts, health, fetchData = request) {
   }
   return async (address, providers, force = false) => {
     if (!external(address) || !providers.length) return {};
-    const output = { providers: [], observations: {}, conflicts: [] };
+    const output = {
+      providers: [],
+      observations: {},
+      conflicts: [],
+      diagnostics: {},
+      checkedAt: Date.now(),
+    };
     await Promise.all(
-      [...new Set(providers)].map(async (p) => [
-        p,
-        await get(p, address, force),
-      ]),
+      [...new Set(providers)]
+        .sort((a, b) => providerNames.indexOf(a) - providerNames.indexOf(b))
+        .map(async (p) => [p, await get(p, address, force)]),
     ).then((results) => {
-      for (const [p, data] of results)
+      for (const [p, { data, status, at }] of results) {
+        output.diagnostics[p] = status;
         if (data) {
           output.providers.push(p);
-          output.observations[p] = { at: cache.get(p + ":" + address)?.at };
+          output.observations[p] = { at };
           for (let [k, v] of Object.entries(data)) {
+            if (k === "cc" && !/^[A-Z]{2}$/.test(v)) continue;
             if (typeof v === "string") v = shorten(v);
             if (
               v == null ||
@@ -245,14 +263,23 @@ export function intelligence(env, opts, health, fetchData = request) {
                 k,
               ) &&
               output[k] != null &&
-              String(output[k]) !== String(v)
+              String(output[k]).trim().toLowerCase() !==
+                String(v).trim().toLowerCase()
             )
               output.conflicts.push(k);
             if (k === "activity" && output[k]) output[k] += " · " + v;
             else if (output[k] == null || v === true) output[k] = v;
           }
+          if (Object.keys(output.observations[p]).length === 1) {
+            output.diagnostics[p] = "No match";
+            delete output.observations[p];
+            output.providers.pop();
+          }
         }
+      }
     });
+    for (const name of providerNames) output.diagnostics[name] ??= "Disabled";
+    output.confidence = confidence(output.observations);
     if (!/^[A-Z]{2}$/.test(output.cc)) delete output.cc;
     if (output.cc) output.country = labels.of(output.cc);
     if (

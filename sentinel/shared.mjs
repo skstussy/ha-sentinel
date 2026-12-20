@@ -1,4 +1,90 @@
 export const day = 86400000;
+export const providerNames = [
+  "GeoLite2",
+  "IPinfo",
+  "AbuseIPDB",
+  "VirusTotal",
+  "GreyNoise",
+  "Tor",
+  "RDAP",
+  "Reverse DNS",
+];
+
+// Compare only fields for which two or more providers offer comparable evidence.
+export function confidence(observations = {}) {
+  const rows = Object.values(observations);
+  const agreement = [],
+    disagreement = [];
+  for (const [field, label] of Object.entries({
+    cc: "Country",
+    asn: "ASN",
+    city: "City",
+    tor: "Tor",
+    vpn: "VPN",
+    proxy: "Proxy",
+    cloud: "Hosting",
+  })) {
+    const values = rows
+      .map((row) => row[field])
+      .filter((v) => v != null && v !== "")
+      .map((v) => String(v).trim().toLowerCase());
+    if (values.length < 2) continue;
+    (new Set(values).size === 1 ? agreement : disagreement).push(label);
+  }
+  return {
+    label: disagreement.length
+      ? "Conflicting evidence"
+      : agreement.length
+        ? "Corroborated"
+        : rows.length > 1
+          ? "No overlap"
+          : rows.length
+            ? "Single source"
+            : "No evidence",
+    agreement,
+    disagreement,
+    sources: rows.length,
+  };
+}
+
+export function investigationReport(event, rows) {
+  const related = rows.filter((row) => row.ip === event.ip);
+  const peak = related.reduce((n, row) => Math.max(n, row.score), event.score);
+  const hits = [
+    ...new Set(related.flatMap((row) => row.hits.map((hit) => hit.name))),
+  ];
+  const evidence = confidence(event.observations);
+  const steps = [];
+  if (peak >= 60 || hits.includes("Brute force"))
+    steps.push(
+      "Compare the failure window with successful sessions and new tokens. Revoke only sessions you cannot account for.",
+    );
+  if (hits.includes("Password spraying"))
+    steps.push(
+      "Check affected accounts and confirm multi-factor authentication is enabled.",
+    );
+  if (hits.includes("Malicious IP") || hits.includes("VPN or proxy"))
+    steps.push(
+      "Check for shared or proxy traffic before considering a temporary block.",
+    );
+  if (evidence.disagreement.length)
+    steps.push(
+      "Resolve conflicting provider results before acting on network origin.",
+    );
+  if (!steps.length || peak < 60)
+    steps.push(
+      "Check for an expired app token or a client retrying old credentials.",
+    );
+  return {
+    attempts: related.length,
+    peak,
+    hits,
+    evidence,
+    steps,
+    first: related.reduce((v, e) => Math.min(v, e.time), event.time),
+    last: related.reduce((v, e) => Math.max(v, e.time), event.time),
+  };
+}
 export const levels = ["Low", "Medium", "High", "Critical"];
 export const severity = (n) =>
   levels[n >= 80 ? 3 : n >= 60 ? 2 : n >= 30 ? 1 : 0];

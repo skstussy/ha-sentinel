@@ -1,0 +1,308 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, writeFile, copyFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pack } from "tar-stream";
+import { gzipSync } from "node:zlib";
+import { geoDatabases } from "../geo.mjs";
+import { intelligence } from "../intel.mjs";
+import { database } from "../store.mjs";
+import { confidence, investigationReport, providerNames } from "../shared.mjs";
+
+const fixtures = process.env.TEST_MMDB_DIR;
+const fixture = (kind) =>
+  join(
+    fixtures,
+    kind === "City" ? "GeoIP2-City-Test.mmdb" : "GeoLite2-ASN-Test.mmdb",
+  );
+const address = "89.160.20.128"; // MaxMind's public synthetic fixture, never queried online.
+test("all eight adapters work together with controlled responses and protect local addresses", async () => {
+  const calls = [];
+  const mock = async (url) => {
+    const host = new URL(url).hostname;
+    calls.push(host);
+    if (host === "data.iana.org")
+      return { services: [[["89.0.0.0/8"], ["https://registry.example/"]]] };
+    if (host === "registry.example") return { name: "Example network" };
+    if (host === "api.abuseipdb.com")
+      return { data: { countryCode: "SE", abuseConfidenceScore: 23 } };
+    if (host === "www.virustotal.com")
+      return {
+        data: {
+          attributes: {
+            country: "SE",
+            asn: 29518,
+            last_analysis_stats: { malicious: 2 },
+          },
+        },
+      };
+    if (host === "api.greynoise.io")
+      return { classification: "benign", noise: true };
+    if (host === "ipinfo.io")
+      return {
+        country: "SE",
+        city: "Sample",
+        loc: "58.4,15.6",
+        org: "AS29518 Example",
+      };
+    if (host === "check.torproject.org") return "1.1.1.1\n";
+    throw Error("Unexpected host");
+  };
+  const dns = {
+    async reverse() {
+      calls.push("DNS");
+      return ["test.example"];
+    },
+  };
+  const geo = {
+    lookup() {
+      calls.push("GeoLite2");
+      return { cc: "SE", asn: 29518, org: "Local network" };
+    },
+  };
+  const intel = intelligence(
+    {},
+    {
+      greynoise: "sample",
+      virustotal: "sample",
+      ipinfo: "sample",
+      abuseipdb: "sample",
+    },
+    {},
+    mock,
+    geo,
+    dns,
+  );
+  for (const addr of [
+    "127.0.0.1",
+    "192.0.2.7",
+    "::1",
+    "::ffff:192.168.0.9",
+    "fd00::a",
+  ])
+    assert.deepEqual(await intel(addr, providerNames), {});
+  assert.deepEqual(calls, []);
+  const result = await intel(address, providerNames.slice().reverse());
+  assert.deepEqual(result.providers, providerNames);
+  assert.equal(result.org, "Local network");
+  assert.equal(result.confidence.label, "Corroborated");
+  assert.equal(result.owner, "Example network");
+  assert.equal(result.host, "test.example");
+  assert.equal(result.tor, false);
+  assert.equal(result.noise, true);
+  assert.equal(result.malicious, 2);
+  assert.equal(result.abuse, 23);
+  assert.equal(calls.length, 9);
+});
+async function isolated(t) {
+  const dir = await mkdtemp(join(tmpdir(), "sentinel-geo-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  return {
+    DATA_DIR: dir,
+    GEOLITE_CITY: join(dir, "manual-city.mmdb"),
+    GEOLITE_ASN: join(dir, "manual-asn.mmdb"),
+  };
+}
+async function archive(kind, bytes) {
+  const stream = pack();
+  stream.entry({ name: "ignored/readme" }, "ignore");
+  stream.entry({ name: "example/GeoLite2-" + kind + ".mmdb" }, bytes);
+  stream.finalize();
+  const chunks = [];
+  for await (const part of stream) chunks.push(part);
+  return gzipSync(Buffer.concat(chunks));
+}
+
+test(
+  "offline City and ASN are independent, validated and reloaded without networking",
+  { skip: !fixtures },
+  async (t) => {
+    const env = await isolated(t);
+    const health = {};
+    let calls = 0;
+    const noFetch = async () => {
+      calls++;
+      throw Error("Unexpected request");
+    };
+    const geo = await geoDatabases(env, {}, health, noFetch);
+    t.after(() => geo.stop());
+    const intel = intelligence(env, {}, health, noFetch, geo);
+    assert.equal(
+      (await intel(address, ["GeoLite2"])).diagnostics.GeoLite2,
+      "Check local databases",
+    );
+    await copyFile(fixture("ASN"), env.GEOLITE_ASN);
+    await geo.check();
+    const partial = await intel(address, ["GeoLite2"]);
+    assert.equal(partial.asn, 29518);
+    assert.equal(partial.cc, undefined);
+    await copyFile(fixture("City"), env.GEOLITE_CITY);
+    await geo.check();
+    const full = await intel(address, ["GeoLite2"]);
+    assert.equal(full.city, "Linköping");
+    assert.equal(full.accuracyKm, 76);
+    assert.equal(full.asn, 29518);
+    assert.equal(full.cc, "SE");
+    assert.equal(full.diagnostics.GeoLite2, "Local");
+    await writeFile(env.GEOLITE_CITY, "broken");
+    await geo.check();
+    assert.match(health["GeoLite2 City"], /Invalid/);
+    assert.equal(calls, 0);
+  },
+);
+test(
+  "managed updates strip credentials on redirects, avoid redundant downloads and preserve working files",
+  { skip: !fixtures },
+  async (t) => {
+    const env = await isolated(t);
+    const health = {};
+    let gets = 0,
+      requests = 0,
+      mode = "valid";
+    const expected = new Date("2026-11-01T00:00:00Z");
+    const http = async (url, options) => {
+      requests++;
+      if (url.startsWith("https://download.maxmind.com/")) {
+        assert.match(options.headers.Authorization, /^Basic /);
+        return new Response(null, {
+          status: 302,
+          headers: {
+            location:
+              mode === "unexpected"
+                ? "https://example.invalid/bad"
+                : "https://mm-prod-geoip-databases.a2649acb697e2c09b632799562c076f2.r2.cloudflarestorage.com/" +
+                  (url.includes("City") ? "City" : "ASN"),
+          },
+        });
+      }
+      assert.equal(options.headers, undefined);
+      if (options.method === "HEAD")
+        return new Response(null, {
+          headers: { "Last-Modified": expected.toUTCString() },
+        });
+      gets++;
+      const kind = url.split("/").pop();
+      return new Response(
+        await archive(
+          kind,
+          mode === "wrong"
+            ? await readFile(fixture(kind === "City" ? "ASN" : "City"))
+            : await readFile(fixture(kind)),
+        ),
+      );
+    };
+    const geo = await geoDatabases(
+      env,
+      {
+        maxmind_account_id: "sample",
+        maxmind_license_key: "mock-only",
+        geolite_auto_update: true,
+      },
+      health,
+      http,
+    );
+    t.after(() => geo.stop());
+    await Promise.all([geo.check(), geo.check()]);
+    assert.equal(gets, 2);
+    assert.equal(health["City update"], "Updated");
+    assert.equal(geo.lookup(address).asn, 29518);
+    await geo.check();
+    assert.equal(gets, 2);
+    expected.setUTCDate(3);
+    mode = "wrong";
+    await geo.check();
+    assert.equal(gets, 4);
+    assert.match(health["ASN update"], /failed/);
+    assert.equal(geo.lookup(address).cc, "SE");
+    mode = "unexpected";
+    const before = requests;
+    await geo.check();
+    assert.equal(requests - before, 2);
+    assert.equal(geo.lookup(address).asn, 29518);
+    assert.ok(!JSON.stringify(health).includes("mock-only"));
+  },
+);
+
+test("missing update credentials and default manual mode never initiate a download", async (t) => {
+  const env = await isolated(t);
+  let count = 0;
+  const health = {};
+  const geo = await geoDatabases(
+    env,
+    { geolite_auto_update: true },
+    health,
+    () => count++,
+  );
+  await geo.check();
+  geo.stop();
+  assert.equal(count, 0);
+  assert.match(health["Database updates"], /Missing/);
+});
+test("provider failures, empty responses, caching and confidence are distinguishable", async () => {
+  const intel = intelligence(
+    { IPINFO_TOKEN: "mock", ABUSEIPDB_KEY: "mock", VIRUSTOTAL_KEY: "mock" },
+    {},
+    {},
+    async (url) => {
+      if (url.includes("ipinfo"))
+        return { country: "SE", org: "AS29518 Example", loc: "58.4,15.6" };
+      if (url.includes("abuseipdb"))
+        return { data: { countryCode: "SE", abuseConfidenceScore: 0 } };
+      throw Error("HTTP 401");
+    },
+  );
+  const p = ["IPinfo", "AbuseIPDB", "GreyNoise", "VirusTotal"];
+  const r = await intel(address, p);
+  assert.equal(r.diagnostics.VirusTotal, "Access denied");
+  assert.equal(r.diagnostics.GreyNoise, "Missing key");
+  assert.equal(r.confidence.label, "Corroborated");
+  assert.equal(r.diagnostics.Tor, "Disabled");
+  assert.equal((await intel(address, p)).diagnostics.IPinfo, "Cached");
+  assert.equal(
+    confidence({ a: { cc: "SE" }, b: { cc: "GB" } }).label,
+    "Conflicting evidence",
+  );
+  assert.equal(
+    confidence({ a: { asn: "1" }, b: { city: "Here" } }).label,
+    "No overlap",
+  );
+  assert.equal(
+    confidence({ a: { asn: 1 }, b: { asn: "1" } }).label,
+    "Corroborated",
+  );
+  const empty = intelligence(
+    { IPINFO_TOKEN: "sample" },
+    {},
+    {},
+    async () => ({}),
+  );
+  assert.equal(
+    (await empty(address, ["IPinfo"])).diagnostics.IPinfo,
+    "No match",
+  );
+});
+test("investigations update a single event, preserve notes and summarize the selected source", (t) => {
+  const db = database(":memory:");
+  t.after(() => db.db.close());
+  const raw = db.record({ ip: address });
+  db.action({ action: "note", id: raw.id, note: "Test note" }, "admin");
+  const other = db.record({ ip: "192.0.2.1" });
+  db.enrich(db.event(raw.id), {
+    providers: ["GeoLite2"],
+    observations: { GeoLite2: { cc: "SE" } },
+    cc: "SE",
+    country: "Sweden",
+  });
+  db.enrich(db.event(raw.id), {
+    providers: [],
+    diagnostics: { IPinfo: "Timed out" },
+  });
+  assert.equal(db.event(raw.id).cc, "SE");
+  assert.equal(db.event(raw.id).notes.length, 1);
+  assert.equal(db.event(other.id).country, undefined);
+  const report = investigationReport(db.event(raw.id), db.state({}).all);
+  assert.equal(report.attempts, 1);
+  assert.equal(report.evidence.label, "Single source");
+  assert.ok(report.steps.length);
+});

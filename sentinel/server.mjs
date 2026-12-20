@@ -248,6 +248,22 @@ export async function makeApp(env = process.env, args = process.argv) {
     res.end();
   });
   app.post("/api/action", async (req, res) => {
+    if (req.body?.action === "check-geo") {
+      if (!live)
+        return res.status(400).json({ error: "Disabled in demo mode." });
+      await live.checkGeo();
+      store.audit(req.actor, "Checked local databases");
+      return res.json({ ok: true });
+    }
+    if (req.body?.action === "investigate") {
+      const id = req.body.id;
+      if (!live || !Number.isSafeInteger(id) || !(await live.investigate(id)))
+        return res
+          .status(400)
+          .json({ error: "Choose a retained event in live mode." });
+      store.audit(req.actor, "Investigated source", "#" + id);
+      return res.json({ ok: true });
+    }
     if (req.body?.action === "refresh") {
       const address = ip(req.body.ip);
       if (!live || !address || !(await live.refresh(address)))

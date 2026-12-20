@@ -17,7 +17,7 @@ def package():
     root.mkdir(exist_ok=True)
     names = git("ls-files", "-z").decode().strip("\0").split("\0")
     allowed = re.compile(
-        r"(?:\.github/workflows/validate.yml|\.env.example|\.gitattributes|\.gitignore|LICENSE|README.md|SECURITY.md|compose.yaml|repository.yaml|hacs.json|tests/ha_smoke.py|tools/release.py|docs/(?:mobile|globe|midnight|overview)\.png|custom_components/ha_sentinel/(?:__init__.py|sensor.py|binary_sensor.py|config_flow.py|manifest.json|strings.json|translations/en.json|www/(?:cards.js|world.svg)|brand/icon(?:@2x)?.png)|sentinel/(?:\.dockerignore|(?:CHANGELOG|DOCS|README)\.md|Dockerfile|config.yaml|icon.png|index.html|package(?:-lock)?.json|(?:demo|home|intel|operations|playwright.config|security|server|shared|store|vault)\.mjs|public/(?:shield.svg|NOTICES.txt)|src/(?:Customize.jsx|Investigate.jsx|Map.jsx|main.jsx|style.css|themes.css|ui.jsx)|tests/(?:brand|gallery|dashboard.spec|features.spec|release.test|system.test)\.mjs))"
+        r"(?:\.github/workflows/validate.yml|\.env.example|\.gitattributes|\.gitignore|LICENSE|README.md|SECURITY.md|compose.yaml|repository.yaml|hacs.json|tests/ha_smoke.py|tools/release.py|docs/(?:mobile|globe|midnight|overview)\.png|custom_components/ha_sentinel/(?:__init__.py|sensor.py|binary_sensor.py|config_flow.py|manifest.json|strings.json|translations/en.json|www/(?:cards.js|world.svg)|brand/icon(?:@2x)?.png)|sentinel/(?:\.dockerignore|(?:CHANGELOG|DOCS|README)\.md|Dockerfile|config.yaml|icon.png|index.html|package(?:-lock)?.json|(?:demo|geo|home|intel|operations|playwright.config|security|server|shared|store|vault)\.mjs|public/(?:shield.svg|NOTICES.txt)|src/(?:Customize.jsx|Intelligence.jsx|Investigate.jsx|Map.jsx|main.jsx|style.css|themes.css|ui.jsx)|tests/(?:brand|gallery|dashboard.spec|features.spec|intelligence.test|release.test|system.test)\.mjs))"
     )
     files = {}
     for name in names:
@@ -32,12 +32,19 @@ def package():
             data,
         ):
             raise ValueError("Check sensitive content " + name)
-        if name == ".env.example" and re.search(
-            rb"(?m)^[A-Z_]*(KEY|TOKEN|PASSWORD)=.+", data
-        ):
-            raise ValueError("Example secrets must be blank")
+        if name == ".env.example":
+            for line in data.splitlines():
+                key, sep, value = line.partition(b"=")
+                if sep and not key.startswith(b"#") and key not in (b"DEMO", b"COOKIE_SECURE", b"GEOLITE_AUTO_UPDATE") and value.strip():
+                    raise ValueError("Example credentials and site details must be blank")
         files[name] = data
     version = json.loads(files["sentinel/package.json"])["version"]
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        raise ValueError("Invalid release version")
+    if (f'version: "{version}"'.encode() not in files["sentinel/config.yaml"]
+            or json.loads(files["custom_components/ha_sentinel/manifest.json"])["version"] != version
+            or json.loads(files["sentinel/package-lock.json"])["version"] != version):
+        raise ValueError("Release versions do not match")
     hashes = []
     for kind, prefix, target in (
         ("Source", "", "ha-sentinel/"),

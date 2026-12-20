@@ -145,8 +145,24 @@ export function database(
     );
     return { ...e, id: insert(e) };
   }
-  function enrich(e, details) {
-    if (!details.providers?.length) return e;
+  function enrich(input, details) {
+    const row = q("SELECT data FROM monitor_events WHERE id=?").get(input.id);
+    if (!row) return input;
+    const e = { ...JSON.parse(row.data), id: input.id };
+    if (!details.providers?.length) {
+      if (details.diagnostics) {
+        e.diagnostics = details.diagnostics;
+        e.checkedAt = details.checkedAt;
+        q("UPDATE events SET data=? WHERE id=?").run(JSON.stringify(e), e.id);
+      }
+      return e;
+    }
+    // Drop old provider-derived fields before replacing evidence for this event.
+    for (const observation of Object.values(e.observations || {})) {
+      for (const field of Object.keys(observation))
+        if (field !== "at") delete e[field];
+      if (observation.cc) delete e.country;
+    }
     const recent = q(
       "SELECT ip,time,data FROM monitor_events WHERE time>=? AND id<?",
     )
@@ -309,6 +325,10 @@ export function database(
     sensors,
     audit,
     source,
+    event(id) {
+      const row = q("SELECT * FROM monitor_events WHERE id=?").get(id);
+      return row && unpack(row);
+    },
     archive: function* () {
       for (const row of q("SELECT * FROM monitor_events ORDER BY id").iterate())
         yield unpack(row);

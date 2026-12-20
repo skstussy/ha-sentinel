@@ -12,6 +12,13 @@ test-results/
 playwright-report/
 preview*.png
 *.mmdb
+*.mmdb.*
+*.tar.gz
+GeoIP.conf
+sentinel-investigation*.json
+sentinel-incident*.json
+sentinel-audit*.json
+sentinel-report*.json
 *.zip
 __pycache__/
 *.py[cod]

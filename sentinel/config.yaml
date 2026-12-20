@@ -1,5 +1,5 @@
 name: HA Sentinel
-version: "1.5.1"
+version: "1.6.0"
 slug: ha_sentinel
 description: Local authentication monitoring, incident investigation and optional proxy protection.
 arch:
@@ -24,6 +24,9 @@ options:
   demo: true
   trusted_proxies: ""
   protected_networks: ""
+  geolite_auto_update: false
+  maxmind_account_id: ""
+  maxmind_license_key: ""
   backup_key: ""
   proxy_key: ""
   abuseipdb: ""
@@ -34,6 +37,9 @@ schema:
   demo: bool
   trusted_proxies: str?
   protected_networks: str?
+  geolite_auto_update: bool?
+  maxmind_account_id: password?
+  maxmind_license_key: password?
   backup_key: password?
   proxy_key: password?
   abuseipdb: password?

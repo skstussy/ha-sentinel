@@ -26,6 +26,8 @@ import {
   ChevronRight,
   Check,
 } from "lucide-react";
+import { Sandbox, Brief, Diagnostics, LocalData } from "./Intelligence";
+import { providerNames } from "../shared.mjs";
 import { World } from "./Map";
 import {
   Metrics,
@@ -232,6 +234,7 @@ function App() {
       return true;
     } catch (e) {
       say(e.message);
+      if (action === "refresh") await refresh();
       return false;
     }
   }
@@ -631,7 +634,12 @@ function App() {
             <ActivityLog {...{ audit, now }} />
           </>
         )}
-        {page === 4 && <Compare {...{ all, open, go }} />}
+        {page === 4 && (
+          <>
+            <Sandbox config={config} />
+            <Compare {...{ all, open, go }} />
+          </>
+        )}
         {page === 9 && <Appearance p={p} update={updateDevice} />}
         {[1, 3, 4].includes(page) && (
           <Table
@@ -748,6 +756,14 @@ function App() {
           key={current.id}
           {...{
             e: current,
+            saveBrief: (report) => {
+              if (p.mask || p.privacy) {
+                say("Turn off masking before exporting");
+                return;
+              }
+              download("investigation", report);
+              action("export", { count: report.attempts });
+            },
             all,
             policy,
             open,
@@ -1110,6 +1126,7 @@ function Table({
 }
 function Investigation({
   e,
+  saveBrief,
   all,
   policy,
   config,
@@ -1247,6 +1264,8 @@ function Investigation({
         {!health.enforcement && !demo && (
           <p>Proxy enforcement is offline. Blocking is disabled.</p>
         )}
+        <Diagnostics event={e} config={config} action={action} demo={demo} />
+        <Brief event={e} rows={rows} simulated={demo} save={saveBrief} />
         <h3>Incident summary · inferred</h3>
         <p>
           {e.count} authentication failure{e.count === 1 ? "" : "s"} in 10
@@ -1290,6 +1309,7 @@ function Investigation({
           </p>
         )}
         <World
+          key={[e.lat, e.lon].join(",")}
           events={[e]}
           small
           config={config}
@@ -1306,6 +1326,7 @@ function Investigation({
           Country: e.country,
           Region: e.region,
           City: e.city,
+          "Accuracy radius": e.accuracyKm ? e.accuracyKm + " km" : undefined,
           Coordinates: e.lat != null ? e.lat + ", " + e.lon : null,
           Timezone: e.zone,
         })}
@@ -1544,16 +1565,29 @@ function SettingsForm({ page, config, health, demo, action }) {
               ? "Simulated data is discarded when the server stops. External lookups, alerts and enforcement are disabled."
               : "Only public source IPs are eligible for external lookups. Configure keys on the server. Changes apply to new activity."}
           </p>
-          {Object.entries(health).map(([k, v]) => (
-            <div className="line" key={k}>
-              {k}
-              <code>
-                {["lastBackup", "lastProxyCheck"].includes(k)
-                  ? date(v)
-                  : String(v)}
-              </code>
-            </div>
-          ))}
+          <LocalData {...{ health, demo, action }} />
+          {Object.entries(health)
+            .filter(
+              ([k]) =>
+                ![
+                  "GeoLite2 City",
+                  "GeoLite2 ASN",
+                  "Database updates",
+                  "Last database check",
+                  "City update",
+                  "ASN update",
+                ].includes(k),
+            )
+            .map(([k, v]) => (
+              <div className="line" key={k}>
+                {k}
+                <code>
+                  {["lastBackup", "lastProxyCheck"].includes(k)
+                    ? date(v)
+                    : String(v)}
+                </code>
+              </div>
+            ))}
           <button
             type="button"
             className="btn"
@@ -1586,16 +1620,12 @@ function SettingsForm({ page, config, health, demo, action }) {
             3650,
           )}
           <h3>Intelligence providers</h3>
-          {[
-            "GeoLite2",
-            "AbuseIPDB",
-            "IPinfo",
-            "VirusTotal",
-            "GreyNoise",
-            "Tor",
-            "RDAP",
-            "Reverse DNS",
-          ].map((x) => (
+          <p>
+            GeoLite2 works offline. Tor downloads an exit list. Other enabled
+            services can receive the source address, including DNS resolvers for
+            reverse DNS. Enable only services you trust.
+          </p>
+          {providerNames.map((x) => (
             <label key={x}>
               {x}
               <input

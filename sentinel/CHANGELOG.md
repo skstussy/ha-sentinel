@@ -1,3 +1,11 @@
+# 1.6.0
+
+- Check GeoLite2 City and ASN files independently and opt into daily MaxMind updates.
+- Investigate retained public addresses and see provider diagnostics, conflicting evidence and location accuracy.
+- Generate local investigation reports with suggested checks and download a private JSON summary.
+- Preview geographic test scenarios in the browser without affecting statistics or alerts.
+- Include the test archive and restore controls from 1.5.1. No external providers or automatic downloads are enabled by an upgrade.
+
 # 1.5.1
 
 - Archive an individual test from a documentation IP and restore it from Activity Log. Archived tests no longer count toward monitoring totals, snapshots or reports.

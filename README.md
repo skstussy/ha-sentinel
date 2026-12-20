@@ -37,6 +37,16 @@ Sentinel listens for new failed authentication warnings on Home Assistant’s lo
 
 **Privacy** — Forwarding makes all system warnings and errors available to local event listeners. These can include IP addresses and URLs. Keep raw logs and configuration files private.
 
+## Offline location and ASN
+
+Start with **GeoLite2** to look up a public address locally. City gives an approximate area and an accuracy radius when available. ASN identifies the network operator. An IP address cannot establish a person's identity or exact location.
+
+1. Get the binary City and ASN databases from [MaxMind](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data/). Place the extracted `GeoLite2-City.mmdb` and `GeoLite2-ASN.mmdb` files in Home Assistant's `/share` folder. You can also use [managed downloads](sentinel/DOCS.md#automatic-database-updates).
+2. In the live Sentinel app, select **Settings → Check databases**. Verify both build dates, enable **GeoLite2** under **Intelligence providers**, then save. External providers are optional and disabled by default.
+3. Open a retained public source in **Event History** and select **Investigate IP**. Expand **Lookup diagnostics** to see which checks ran. **Download report** saves a private JSON summary of that source.
+
+**Test without adding a failed login.** Open **IP Intelligence → Isolated test mode**, pick a scenario and run it. The simulation stays in the browser. To remove a previously recorded test from the totals, open its event and choose **Archive test**. Only documentation addresses are eligible. [Restore and retention details](sentinel/DOCS.md#exclude-a-test-from-monitoring)
+
 ## How to use it
 
 - Choose a period, select a map marker, inspect the underlying scores and review related events. Click the sliders above Overview to reorder, hide or resize widgets. The fullscreen button hides the sidebar. Use Ctrl/Cmd+K to search.
@@ -72,7 +82,7 @@ From the `sentinel` directory, run `npm test` for backend tests and `npm run bui
 | `sentinel/src/` | React dashboard, charts and geographic layers |
 | `sentinel/server.mjs`, `security.mjs` | Admin sessions, access checks, log parsing and API |
 | `sentinel/store.mjs`, `shared.mjs` | SQLite storage, scores, retention and policies |
-| `sentinel/home.mjs`, `intel.mjs` | Home Assistant transport and optional provider adapters |
+| `sentinel/home.mjs`, `intel.mjs`, `geo.mjs` | Home Assistant transport, optional providers and local database updates |
 | `sentinel/demo.mjs` | Isolated demonstration data |
 | `sentinel/config.yaml`, `Dockerfile` | Local app package |
 | `compose.yaml`, `.env.example` | Standalone installation |
