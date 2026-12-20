@@ -1,5 +1,5 @@
 import { quiet, due, snapshot } from "./operations.mjs";
-import { parseLog, ip } from "./security.mjs";
+import { addressKind, parseLog, ip } from "./security.mjs";
 import { intelligence } from "./intel.mjs";
 import { parse } from "yaml";
 import { readFile, stat } from "node:fs/promises";
@@ -155,8 +155,10 @@ export async function connect(store, health, env, opts) {
           const input = parseLog(m.event.data);
           if (input) {
             receive(input);
-            health.received = true;
-            health.stream = "Receiving failed logins";
+            if (addressKind(input.ip) !== "documentation") {
+              health.received = true;
+              health.stream = "Receiving failed logins";
+            }
           }
         }
       } catch {
@@ -220,7 +222,7 @@ export async function connect(store, health, env, opts) {
       ) {
         const totals = store.db
           .prepare(
-            "SELECT count(*) n,count(distinct ip) sources FROM events WHERE time>=?",
+            "SELECT count(*) n,count(distinct ip) sources FROM monitor_events WHERE time>=?",
           )
           .get(now - days * 86400000);
         route(

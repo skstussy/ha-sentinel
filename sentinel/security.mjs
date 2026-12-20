@@ -73,6 +73,13 @@ export function matches(addr, ranges) {
   const a = ipaddr.process(addr);
   return ranges.some(([net, n]) => net.kind() === a.kind() && a.match(net, n));
 }
+const documentationRanges = networks(
+  "192.0.2.0/24,198.51.100.0/24,203.0.113.0/24,2001:db8::/32",
+);
+export function addressKind(address) {
+  if (matches(address, documentationRanges)) return "documentation";
+  return external(address) ? "public" : "non-public";
+}
 export function client(peer, header, proxies) {
   let current = ip(peer);
   if (typeof header === "string")

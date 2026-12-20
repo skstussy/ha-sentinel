@@ -40,7 +40,34 @@ test("standalone authenticated empty state, private metadata and logout", async 
     await expect(p.locator(".panel")).toContainText("Unavailable");
     await expect(p.locator(".panel")).toContainText("fd00::4");
     await expect(p.getByText("Block IP")).toBeDisabled();
+    await expect(p.getByText("Archive test")).toHaveCount(0);
     await p.keyboard.press("Escape");
+    const simulated = backend.store.record({
+      ip: "203.0.113.15",
+      method: "Web login",
+    });
+    await p.getByTitle("Refresh data").click();
+    await p.locator(".feed .event").filter({ hasText: simulated.ip }).click();
+    await expect(p.locator(".panel")).toContainText(
+      "reserved for documentation",
+    );
+    await expect(p.getByText("Refresh latest source intelligence")).toHaveCount(
+      0,
+    );
+    await p.getByText("Archive test", { exact: true }).click();
+    await p.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(p.locator(".panel")).toBeVisible();
+    await p.getByText("Archive test", { exact: true }).click();
+    await p.getByRole("button", { name: "Confirm", exact: true }).click();
+    await expect(p.locator(".panel")).toHaveCount(0);
+    await expect(p.locator(".feed")).not.toContainText(simulated.ip);
+    await expect(p.locator(".feed")).toContainText("fd00::4");
+    await p.locator("nav").getByText("Activity Log").click();
+    await p.getByRole("button", { name: "Restore test" }).click();
+    await p.getByRole("button", { name: "Confirm", exact: true }).click();
+    await expect(p.getByText("Archived tests", { exact: true })).toHaveCount(0);
+    await p.locator("nav").getByText("Overview").click();
+    await expect(p.locator(".feed")).toContainText(simulated.ip);
     await p.locator("nav").getByText("Settings").click();
     await p.getByText("Sign out").click();
     await expect(p.getByText("Sign in")).toBeVisible();

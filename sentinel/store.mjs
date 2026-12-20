@@ -2,10 +2,18 @@ import { casebook, snapshot, checks } from "./operations.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { defaults, day, classify } from "./shared.mjs";
 import { seed, sample } from "./demo.mjs";
-import { ip, external, matches, cleanNote, configSchema } from "./security.mjs";
-function unpack({ id, data, status, notes, incident }) {
+import {
+  addressKind,
+  ip,
+  external,
+  matches,
+  cleanNote,
+  configSchema,
+} from "./security.mjs";
+function unpack({ id, data, ip, status, notes, incident }) {
   return {
     ...JSON.parse(data),
+    addressKind: addressKind(ip),
     id,
     incident,
     status,
@@ -17,13 +25,15 @@ export function database(
   { demo = false, enforcement = false, protectedRanges = [] } = {},
 ) {
   const db = new DatabaseSync(demo ? ":memory:" : filename);
-  db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
+  db.exec(`PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
  CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT,time INTEGER,ip TEXT,cc TEXT,data TEXT,status TEXT,notes TEXT DEFAULT '[]');
  CREATE INDEX IF NOT EXISTS bytime ON events(time);
  CREATE INDEX IF NOT EXISTS source ON events(ip,time);
  CREATE INDEX IF NOT EXISTS country ON events(cc);
  CREATE TABLE IF NOT EXISTS policy(ip TEXT PRIMARY KEY,status TEXT,until INTEGER,time INTEGER);
  CREATE TABLE IF NOT EXISTS config(id INTEGER PRIMARY KEY,data TEXT);
+ CREATE TABLE IF NOT EXISTS archived_tests(id INTEGER PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE);
+ CREATE TEMP VIEW monitor_events AS SELECT * FROM events WHERE id NOT IN (SELECT id FROM archived_tests);
  CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,time INTEGER,actor TEXT,action TEXT,target TEXT);`);
   const q = (sql) => db.prepare(sql);
   let config = demo
@@ -68,7 +78,7 @@ export function database(
       Date.now(),
     );
   const source = (address) =>
-    q("SELECT * FROM events WHERE ip=? ORDER BY time DESC,id DESC")
+    q("SELECT * FROM monitor_events WHERE ip=? ORDER BY time DESC,id DESC")
       .all(address)
       .map(unpack);
   function insert(e) {
@@ -82,7 +92,9 @@ export function database(
     return id;
   }
   const state = (health, native = []) => {
-    const all = q("SELECT * FROM events ORDER BY time DESC,id DESC LIMIT 25001")
+    const all = q(
+      "SELECT * FROM monitor_events ORDER BY time DESC,id DESC LIMIT 25001",
+    )
       .all()
       .map(unpack);
     const truncated = all.length > 25000;
@@ -94,6 +106,9 @@ export function database(
       all,
       totals: snapshot({ db, sensors, config }, health, native).values,
       cases: cases.list(),
+      archivedTests: q(
+        "SELECT e.id,e.time,e.ip FROM archived_tests a JOIN events e ON e.id=a.id ORDER BY e.time DESC,e.id DESC",
+      ).all(),
       checks: checks(config, health),
       databaseBytes: q(
         "SELECT page_count*page_size bytes FROM pragma_page_count(),pragma_page_size()",
@@ -115,28 +130,33 @@ export function database(
   function record(raw) {
     const time = Date.now();
     const recent = q(
-      "SELECT ip,time,CASE WHEN ip=? THEN data END AS data FROM events WHERE time>=?",
+      "SELECT ip,time,CASE WHEN ip=? THEN data END AS data FROM monitor_events WHERE time>=?",
     )
       .all(raw.ip, time - 600000)
       .map((r) => (r.data ? JSON.parse(r.data) : r));
     const e = classify(
       { ...raw, time },
       recent,
-      !!(raw.cc && q("SELECT 1 FROM events WHERE cc=? LIMIT 1").get(raw.cc)),
+      !!(
+        raw.cc &&
+        q("SELECT 1 FROM monitor_events WHERE cc=? LIMIT 1").get(raw.cc)
+      ),
       config,
     );
     return { ...e, id: insert(e) };
   }
   function enrich(e, details) {
     if (!details.providers?.length) return e;
-    const recent = q("SELECT ip,time,data FROM events WHERE time>=? AND id<?")
+    const recent = q(
+      "SELECT ip,time,data FROM monitor_events WHERE time>=? AND id<?",
+    )
       .all(e.time - 600000, e.id)
       .map((r) =>
         r.ip === e.ip ? JSON.parse(r.data) : { ip: r.ip, time: r.time },
       );
     const known =
       details.cc &&
-      q("SELECT 1 FROM events WHERE cc=? AND id<? LIMIT 1").get(
+      q("SELECT 1 FROM monitor_events WHERE cc=? AND id<? LIMIT 1").get(
         details.cc,
         e.id,
       );
@@ -152,6 +172,36 @@ export function database(
     const { action, id, confirmed, minutes = 0 } = body;
     const address = ip(body.ip);
     let target = "";
+    if (action === "archive-test" || action === "restore-test") {
+      if (confirmed !== true || !Number.isSafeInteger(id) || !address)
+        return "Confirm the selected test event.";
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const row = q("SELECT ip FROM events WHERE id=?").get(id);
+        if (
+          !row ||
+          row.ip !== address ||
+          addressKind(row.ip) !== "documentation"
+        ) {
+          db.exec("ROLLBACK");
+          return "Only events from documentation addresses can be archived.";
+        }
+        const changed =
+          action === "archive-test"
+            ? q("INSERT OR IGNORE INTO archived_tests(id) VALUES(?)").run(id)
+            : q("DELETE FROM archived_tests WHERE id=?").run(id);
+        if (!changed.changes) {
+          db.exec("ROLLBACK");
+          return "This test event has already changed. Refresh the dashboard.";
+        }
+        audit(actor, action, "#" + id);
+        db.exec("COMMIT");
+        return;
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    }
     if (action === "case") {
       const problem = cases.change(body, actor);
       if (problem) return problem;
@@ -175,7 +225,7 @@ export function database(
         return "Confirmation and a valid duration are required.";
       if (action === "remove") q("DELETE FROM policy WHERE ip=?").run(address);
       else {
-        if (!q("SELECT 1 FROM events WHERE ip=?").get(address))
+        if (!q("SELECT 1 FROM monitor_events WHERE ip=?").get(address))
           return "Source is unavailable.";
         if (policy(address)) return "Remove the existing policy first.";
         if (action === "block" && !demo) {
@@ -199,7 +249,7 @@ export function database(
       target = address + (minutes ? " · " + minutes + "m" : "");
     } else if (["reviewed", "dismissed", "note"].includes(action)) {
       if (!Number.isSafeInteger(id)) return "Invalid event.";
-      const row = q("SELECT * FROM events WHERE id=?").get(id);
+      const row = q("SELECT * FROM monitor_events WHERE id=?").get(id);
       if (!row) return "Event expired.";
       if (action === "note") {
         const text = cleanNote(body.note),
@@ -227,10 +277,10 @@ export function database(
   function sensors(native = []) {
     const now = Date.now();
     const { failed_logins, unique_ips, last } = q(
-      "SELECT count(*) failed_logins,count(distinct ip) unique_ips,max(time) last FROM events",
+      "SELECT count(*) failed_logins,count(distinct ip) unique_ips,max(time) last FROM monitor_events",
     ).get();
     const { score } = q(
-      "SELECT max(json_extract(data,'$.score')) score FROM events WHERE time>? AND status IS NULL AND ip NOT IN (SELECT ip FROM policy WHERE status='trusted')",
+      "SELECT max(json_extract(data,'$.score')) score FROM monitor_events WHERE time>? AND status IS NULL AND ip NOT IN (SELECT ip FROM policy WHERE status='trusted')",
     ).get(now - 3600000);
     const bans = q(
       "SELECT ip FROM policy WHERE status='blocked' AND (until=0 OR until>?)",
@@ -260,7 +310,7 @@ export function database(
     audit,
     source,
     archive: function* () {
-      for (const row of q("SELECT * FROM events ORDER BY id").iterate())
+      for (const row of q("SELECT * FROM monitor_events ORDER BY id").iterate())
         yield unpack(row);
     },
   };

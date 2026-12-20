@@ -7,6 +7,106 @@ import { database } from "../store.mjs";
 import { saveBackup, restore } from "../vault.mjs";
 import { quiet, snapshot, due } from "../operations.mjs";
 import { intelligence } from "../intel.mjs";
+import { addressKind, parseLog } from "../security.mjs";
+test("archiving one documentation event clears dashboard and snapshots, survives restart and restores notes", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "sentinel-archive-"));
+  const file = join(dir, "store.db");
+  let store = database(file);
+  t.after(() => {
+    store.db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const input = parseLog({
+    name: "homeassistant.components.http.ban",
+    message: [
+      "Login attempt or request with invalid authentication from example.invalid (192.0.2.7).",
+    ],
+  });
+  const { id, ip } = store.record(input);
+  store.action({ action: "note", id, note: "Simulated login" }, "admin");
+  const archive = { action: "archive-test", confirmed: true, id, ip };
+  const health = { connected: true };
+  const bans = ["192.168.1.5"];
+  const initial = snapshot(store, health, bans);
+  assert.equal(initial.values.failed_logins, 1);
+  assert.ok(store.action({ ...archive, confirmed: false }, "admin"));
+  assert.ok(store.action({ ...archive, ip: "192.0.2.8" }, "admin"));
+  assert.equal(store.action(archive, "admin"), undefined);
+  assert.ok(store.action(archive, "admin"));
+  store.db.close();
+  store = database(file);
+  const state = store.state(health, bans);
+  assert.deepEqual(state.all, []);
+  assert.deepEqual(state.cases, []);
+  assert.deepEqual(store.source(ip), []);
+  assert.deepEqual([...store.archive()], []);
+  assert.equal(state.archivedTests[0].id, id);
+  assert.equal(state.audit[0].action, "archive-test");
+  const clean = snapshot(store, health, bans);
+  assert.deepEqual(clean.last, []);
+  assert.deepEqual(clean.countries, []);
+  for (const name of [
+    "failed_logins",
+    "unique_ips",
+    "attacks_today",
+    "attacks_this_week",
+    "monitored_sources",
+    "active_incidents",
+    "threat_score",
+  ])
+    assert.equal(clean.values[name], 0, name);
+  assert.equal(clean.values.blocked_ips, 1);
+  assert.equal(clean.values.last_attack, "unknown");
+  assert.equal(clean.values.monitoring_online, true);
+  assert.equal(
+    store.action({ ...archive, action: "restore-test" }, "admin"),
+    undefined,
+  );
+  assert.deepEqual(snapshot(store, health, bans), initial);
+  assert.equal(store.source(ip)[0].notes[0].text, "Simulated login");
+  assert.equal(store.state(health).audit[0].action, "restore-test");
+  store.action(archive, "admin");
+  assert.equal(store.record(input).count, 1);
+  store.db.prepare("UPDATE events SET time=0 WHERE id=?").run(id);
+  store.purge();
+  assert.deepEqual(store.state(health).archivedTests, []);
+  assert.equal(store.sensors().failed_logins, 1);
+});
+test("documentation addresses skip lookups, other sources cannot be archived", async (t) => {
+  const store = database(":memory:");
+  t.after(() => store.db.close());
+  let lookups = 0;
+  const intel = intelligence({ IPINFO_TOKEN: "mock" }, {}, {}, async () => {
+    lookups++;
+    return {};
+  });
+  for (const ip of [
+    "192.0.2.7",
+    "198.51.100.2",
+    "203.0.113.4",
+    "2001:db8::7",
+  ]) {
+    assert.equal(addressKind(ip), "documentation");
+    assert.deepEqual(await intel(ip, ["IPinfo"], true), {});
+  }
+  assert.equal(lookups, 0);
+  for (const ip of ["8.8.8.8", "192.168.0.1", "fd00::5", "127.0.0.1"]) {
+    const { id } = store.record({ ip });
+    assert.ok(
+      store.action(
+        { action: "archive-test", id, ip, confirmed: true },
+        "admin",
+      ),
+    );
+  }
+  const { id, ip } = store.record({ ip: "2001:db8::5" });
+  assert.equal(
+    store.action({ action: "archive-test", id, ip, confirmed: true }, "admin"),
+    undefined,
+  );
+  assert.equal(store.sensors().failed_logins, 4);
+  assert.equal(store.state({}).archivedTests.length, 1);
+});
 test("encrypted SQLite archives authenticate before restore and never overwrite", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "vault-test-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));

@@ -312,6 +312,8 @@ export function Evidence({ e, demo, action, config }) {
       <h3>IP reputation · provider evidence</h3>
       {demo ? (
         <p>Simulated provider evidence. Refresh is disabled in demo mode.</p>
+      ) : e.addressKind !== "public" ? (
+        <p>Lookup skipped. Only public IP addresses are eligible.</p>
       ) : (
         <>
           <button

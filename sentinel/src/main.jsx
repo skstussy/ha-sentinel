@@ -222,7 +222,13 @@ function App() {
       if (action === "settings")
         update((old) => ({ ...old, config: payload.config }));
       await refresh();
-      say("Saved · " + action);
+      say(
+        action === "archive-test"
+          ? "Test archived · Restore in Activity Log"
+          : action === "restore-test"
+            ? "Test restored"
+            : "Saved · " + action,
+      );
       return true;
     } catch (e) {
       say(e.message);
@@ -309,7 +315,9 @@ function App() {
         !policy.some((p) => p.ip === e.ip && p.status === "trusted"),
     )
     .sort((a, b) => b.score - a.score)[0];
-  const current = all.find((x) => x.id === selected?.id) || selected;
+  const current = state.archivedTests?.some((x) => x.id === selected?.id)
+    ? null
+    : all.find((x) => x.id === selected?.id) || selected;
   const open = (e) => {
     pop(false);
     choose(e);
@@ -590,7 +598,39 @@ function App() {
           </>
         )}
         {page === 10 && <Incidents {...{ state, action, open, go }} />}
-        {page === 11 && <ActivityLog {...{ audit, now }} />}
+        {page === 11 && (
+          <>
+            {!!state.archivedTests?.length && (
+              <section className="card padded">
+                <h2>Archived tests</h2>
+                <p>
+                  Excluded from monitoring and reports until restored. The
+                  original retention period still applies.
+                </p>
+                {state.archivedTests.map((item) => (
+                  <div className="line" key={item.id}>
+                    <time>{date(item.time)}</time>
+                    <Mask>{item.ip}</Mask>
+                    <button
+                      className="btn"
+                      onClick={() =>
+                        ask({
+                          action: "restore-test",
+                          id: item.id,
+                          ip: item.ip,
+                          time: item.time,
+                        })
+                      }
+                    >
+                      Restore test
+                    </button>
+                  </div>
+                ))}
+              </section>
+            )}
+            <ActivityLog {...{ audit, now }} />
+          </>
+        )}
         {page === 4 && <Compare {...{ all, open, go }} />}
         {page === 9 && <Appearance p={p} update={updateDevice} />}
         {[1, 3, 4].includes(page) && (
@@ -661,8 +701,8 @@ function App() {
           <section className="card padded">
             <h2>Incident reports</h2>
             <p>
-              All retained records · {num(state.totals.failed_logins)} failures
-              · {num(state.totals.unique_ips)} unique IPs
+              Monitored records · {num(state.totals.failed_logins)} failures ·{" "}
+              {num(state.totals.unique_ips)} unique IPs
             </p>
             <Report items={events} demo={demo} action={action} />
             <h3>Selected period</h3>
@@ -677,7 +717,7 @@ function App() {
                 Selected period
               </button>
               <a className="btn" href="./api/archive" download>
-                All retained events
+                All monitored events
               </a>
               <button
                 className="btn export"
@@ -726,17 +766,29 @@ function App() {
         <Modal close={() => ask(null)}>
           <h2>
             Confirm{" "}
-            {confirm.action === "remove" ? "policy removal" : confirm.action}
+            {confirm.action === "archive-test"
+              ? "test archive"
+              : confirm.action === "restore-test"
+                ? "test restoration"
+                : confirm.action === "remove"
+                  ? "policy removal"
+                  : confirm.action}
           </h2>
           <p>
             <Mask>{confirm.ip}</Mask> ·{" "}
-            {demo
-              ? "Simulation only"
-              : confirm.action === "block"
-                ? "This will deny access through the configured proxy. Verify this IP is not yours. Roll back in Blocklist."
-                : confirm.action === "dismissed"
-                  ? "Mark this event as a false positive."
-                  : "This changes your Sentinel access policy."}
+            {confirm.action === "archive-test"
+              ? date(confirm.time) +
+                " · Exclude only this event from the dashboard, sensors and reports. Restore it in Activity Log before retention expires."
+              : confirm.action === "restore-test"
+                ? date(confirm.time) +
+                  " · Include this event in monitoring totals and reports again."
+                : demo
+                  ? "Simulation only"
+                  : confirm.action === "block"
+                    ? "This will deny access through the configured proxy. Verify this IP is not yours. Roll back in Blocklist."
+                    : confirm.action === "dismissed"
+                      ? "Mark this event as a false positive."
+                      : "This changes your Sentinel access policy."}
           </p>
           {confirm.action === "block" && (
             <Select
@@ -750,7 +802,7 @@ function App() {
               <option value="1440">24 hours</option>
             </Select>
           )}
-          {(p.mask || p.privacy) && (
+          {(p.mask || p.privacy) && !confirm.action.endsWith("-test") && (
             <p>Turn off masking to confirm policy changes.</p>
           )}
           <div className="row confirm">
@@ -760,7 +812,14 @@ function App() {
             <button
               className="primary"
               onClick={async () => {
-                await action(confirm.action, { ...confirm, confirmed: true });
+                if (
+                  (await action(confirm.action, {
+                    ...confirm,
+                    confirmed: true,
+                  })) &&
+                  confirm.action === "archive-test"
+                )
+                  choose(null);
                 ask(null);
               }}
             >
@@ -1160,6 +1219,21 @@ function Investigation({
           >
             Dismiss
           </button>
+          {e.addressKind === "documentation" && (
+            <button
+              className="btn"
+              onClick={() =>
+                ask({
+                  action: "archive-test",
+                  ip: e.ip,
+                  id: e.id,
+                  time: e.time,
+                })
+              }
+            >
+              <FlaskConical /> Archive test
+            </button>
+          )}
           <button
             className="btn"
             title="Export incident"
@@ -1196,6 +1270,25 @@ function Investigation({
         ))}
         <p>Scores are capped at 100.</p>
         <h3>Approximate network origin</h3>
+        {!demo && e.addressKind === "documentation" && (
+          <p>
+            This address is reserved for documentation and tests. It has no
+            public location. Sentinel skipped provider lookups.
+          </p>
+        )}
+        {!demo && e.addressKind === "non-public" && (
+          <p>
+            Local or reserved address. Sentinel skips provider lookups for
+            non-public addresses.
+          </p>
+        )}
+        {!demo && e.addressKind === "public" && !e.country && (
+          <p>
+            {!config.providers.length
+              ? "IP lookups are off. Enable a location provider in Settings to locate future public addresses."
+              : "No location recorded. Check provider availability and coverage in Settings."}
+          </p>
+        )}
         <World
           events={[e]}
           small

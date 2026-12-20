@@ -23,6 +23,14 @@ The example leaves Home Assistant automatic bans disabled. Preserve an existing 
 
 The app reads `/homeassistant/ip_bans.yaml` and optional databases in `/share` through read-only mounts. Those mounts grant filesystem visibility into the corresponding directories. The app does not edit HA configuration, restart Home Assistant or remove native bans. HA API access through Supervisor is privileged. Install only code you trust and restrict access to backups.
 
+## Exclude a test from monitoring
+
+Open the test in **Event History**. Check its timestamp and investigation notes before choosing **Archive test → Confirm**. Only addresses reserved for documentation in the three IPv4 TEST-NET ranges or IPv6 `2001:db8::/32` are eligible. Check the source before archiving because an address alone cannot prove that a request was simulated.
+
+The selected event leaves the live feed, counters, exports, incident totals and future detection windows. Allow about 45 seconds for the next Home Assistant snapshot. Previously recorded Home Assistant history and scores on other events stay unchanged. **Dismiss** keeps an event in the totals.
+
+Use **Activity Log → Archived tests → Restore test** to return an event and its notes before normal retention expires. Both actions are audited. Neither action changes IP bans, trust policies or provider settings.
+
 ## Standalone Docker
 
 Copy `.env.example` to `.env` alongside compose.yaml. Set a unique random `ADMIN_PASSWORD` of at least 16 characters, including for the container demo. Protect the file with local permissions. Start with `docker compose up -d --build` and open [the dashboard](http://127.0.0.1:8099). Compose binds only to loopback and runs as the node user. An empty named volume inherits /data ownership from the image. For an existing bind mount ensure write access for the container user.

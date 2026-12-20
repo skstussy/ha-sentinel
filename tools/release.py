@@ -1,6 +1,7 @@
 """Package only reviewed Git content. Never copy live working-directory data."""
 
 import hashlib
+import json
 import re
 from pathlib import Path
 from subprocess import check_output
@@ -36,13 +37,14 @@ def package():
         ):
             raise ValueError("Example secrets must be blank")
         files[name] = data
+    version = json.loads(files["sentinel/package.json"])["version"]
     hashes = []
     for kind, prefix, target in (
         ("Source", "", "ha-sentinel/"),
         ("Add-on", "sentinel/", "ha_sentinel/"),
         ("Companion", "custom_components/", "custom_components/"),
     ):
-        path = root / f"HA-Sentinel-1.5.0-{kind}.zip"
+        path = root / f"HA-Sentinel-{version}-{kind}.zip"
         with ZipFile(path, "w", compression=ZIP_DEFLATED) as out:
             if kind == "Add-on":
                 out.writestr("ha_sentinel/LICENSE", files["LICENSE"])

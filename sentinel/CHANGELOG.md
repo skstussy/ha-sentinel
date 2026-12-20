@@ -1,3 +1,8 @@
+# 1.5.1
+
+- Archive an individual test from a documentation IP and restore it from Activity Log. Archived tests no longer count toward monitoring totals, snapshots or reports.
+- Explain why Sentinel skips IP lookups for non-public addresses. Test addresses no longer satisfy the real warning health check.
+
 # 1.5.0
 
 - Follow Home Assistant appearance by default and remember Midnight, Carbon, OLED or Light per device.

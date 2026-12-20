@@ -14,7 +14,7 @@ export function casebook(db) {
   db.exec("CREATE INDEX IF NOT EXISTS bycase ON events(incident)");
   function assign(id, ip, time) {
     const last = q(
-      "SELECT e.incident FROM events e LEFT JOIN cases c ON e.incident=c.id WHERE ip=? AND time>=? AND time<=? AND incident IS NOT NULL AND coalesce(c.stage,'Open') IN ('Open','Investigating') ORDER BY time DESC,e.id DESC LIMIT 1",
+      "SELECT e.incident FROM monitor_events e LEFT JOIN cases c ON e.incident=c.id WHERE ip=? AND time>=? AND time<=? AND incident IS NOT NULL AND coalesce(c.stage,'Open') IN ('Open','Investigating') ORDER BY time DESC,e.id DESC LIMIT 1",
     ).get(ip, time - 1800000, time);
     q("UPDATE events SET incident=? WHERE id=?").run(last?.incident || id, id);
   }
@@ -37,7 +37,7 @@ export function casebook(db) {
       !["Open", "Investigating", "Resolved", "False positive"].includes(
         stage,
       ) ||
-      !q("SELECT 1 FROM events WHERE incident=?").get(incident)
+      !q("SELECT 1 FROM monitor_events WHERE incident=?").get(incident)
     )
       return "Invalid incident.";
     const text = cleanNote(note || "");
@@ -62,10 +62,9 @@ export function casebook(db) {
         JSON.stringify(history.slice(-100)),
       );
       if (["Resolved", "False positive"].includes(stage))
-        q("UPDATE events SET status=? WHERE incident=?").run(
-          stage === "Resolved" ? "reviewed" : "dismissed",
-          incident,
-        );
+        q(
+          "UPDATE events SET status=? WHERE incident=? AND id NOT IN (SELECT id FROM archived_tests)",
+        ).run(stage === "Resolved" ? "reviewed" : "dismissed", incident);
       db.exec("COMMIT");
     } catch (e) {
       db.exec("ROLLBACK");
@@ -75,7 +74,7 @@ export function casebook(db) {
   function list() {
     return q(`SELECT e.incident id,e.ip,count(*) attempts,max(e.time) last,min(e.time) first,max(json_extract(e.data,'$.score')) score,
  coalesce(c.owner,'') owner,coalesce(c.stage,'Open') stage,coalesce(c.history,'[]') history
- FROM events e LEFT JOIN cases c ON e.incident=c.id
+ FROM monitor_events e LEFT JOIN cases c ON e.incident=c.id
  GROUP BY e.incident HAVING attempts>=3 OR score>=60 OR c.stage IS NOT NULL ORDER BY last DESC LIMIT 1000`)
       .all()
       .map((r) => ({ ...r, history: JSON.parse(r.history) }));
@@ -110,13 +109,13 @@ export function snapshot(store, health, native = [], now = Date.now()) {
   const q = (s) => store.db.prepare(s);
   const today = new Date(now).setHours(0, 0, 0, 0);
   const live = q(
-    `SELECT count(*) attempts, count(distinct ip) sources,coalesce(sum(time>=?),0) today FROM events WHERE time>=?`,
+    `SELECT count(*) attempts, count(distinct ip) sources,coalesce(sum(time>=?),0) today FROM monitor_events WHERE time>=?`,
   ).get(today, now - day * 7);
   const countries = q(
-    "SELECT json_extract(data,'$.country') name,count(*) n,round(avg(json_extract(data,'$.lon'))) lon,round(avg(json_extract(data,'$.lat'))) lat FROM events WHERE cc IS NOT NULL AND time>=? GROUP BY cc ORDER BY n DESC LIMIT 10",
+    "SELECT json_extract(data,'$.country') name,count(*) n,round(avg(json_extract(data,'$.lon'))) lon,round(avg(json_extract(data,'$.lat'))) lat FROM monitor_events WHERE cc IS NOT NULL AND time>=? GROUP BY cc ORDER BY n DESC LIMIT 10",
   ).all(now - day * 7);
   const last = q(
-    "SELECT id, time, data FROM events ORDER BY time DESC,id DESC LIMIT 6",
+    "SELECT id, time, data FROM monitor_events ORDER BY time DESC,id DESC LIMIT 6",
   )
     .all()
     .map((r) => {
@@ -130,13 +129,13 @@ export function snapshot(store, health, native = [], now = Date.now()) {
       };
     });
   const flags = q(
-    "SELECT json_extract(data,'$.hits') hits FROM events WHERE time>=? AND status IS NULL AND ip NOT IN (SELECT ip FROM policy WHERE status='trusted')",
+    "SELECT json_extract(data,'$.hits') hits FROM monitor_events WHERE time>=? AND status IS NULL AND ip NOT IN (SELECT ip FROM policy WHERE status='trusted')",
   ).all(now - 36e5);
   const names = new Set(
     flags.flatMap((r) => JSON.parse(r.hits || "[]").map((h) => h.name)),
   );
   const active = q(
-    "SELECT count(*) n FROM (SELECT incident FROM events LEFT JOIN cases ON cases.id=events.incident WHERE coalesce(stage,'Open') IN ('Open','Investigating') GROUP BY incident HAVING count(*)>=3 OR max(json_extract(data,'$.score'))>=60)",
+    "SELECT count(*) n FROM (SELECT incident FROM monitor_events LEFT JOIN cases ON cases.id=monitor_events.incident WHERE coalesce(stage,'Open') IN ('Open','Investigating') GROUP BY incident HAVING count(*)>=3 OR max(json_extract(data,'$.score'))>=60)",
   ).get().n;
   return {
     values: {
@@ -151,7 +150,7 @@ export function snapshot(store, health, native = [], now = Date.now()) {
       active_incidents: active,
       last_attack_country: last[0]?.country || "Unknown",
       repeat_offenders: q(
-        "SELECT count(*) n FROM (SELECT ip FROM events WHERE time>=? GROUP BY ip HAVING count(*)>=3)",
+        "SELECT count(*) n FROM (SELECT ip FROM monitor_events WHERE time>=? GROUP BY ip HAVING count(*)>=3)",
       ).get(now - day * 7).n,
       monitored_sources: live.sources,
       brute_force_detected: names.has("Brute force"),
