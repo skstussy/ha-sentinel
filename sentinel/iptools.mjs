@@ -66,7 +66,13 @@ export function assessment(observations, attempts, matches) {
   return { evidence, flags, devices, summary: lines.join(" ") };
 }
 
-export function ipTools(store, intel, bans = () => [], usage = () => ({})) {
+export function ipTools(
+  store,
+  intel,
+  bans = () => [],
+  usage = () => ({}),
+  feeds,
+) {
   const jobs = new Map();
   let timer,
     running = false,
@@ -404,6 +410,11 @@ export function ipTools(store, intel, bans = () => [], usage = () => ({})) {
       labels,
       mobile,
       deviceClues,
+      threat: {
+        ...feeds?.lookup(address),
+        attempts: rows.length,
+        known: deviceClues.some((d) => d.exact),
+      },
       analysis,
       redacted,
       history,

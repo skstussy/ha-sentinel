@@ -312,7 +312,8 @@ export function intelligence(
       return { ...entry, status: "Cached" };
     if (!localOnly && store?.config.osintMode === "passive")
       return { status: "Passive mode" };
-    if (!localOnly && pending.has(k)) return pending.get(k);
+    if (!localOnly && pending.has(k))
+      return { ...(await pending.get(k)), coalesced: true };
     // Tor reuses a single list across all addresses. A newly tested address
     // can be a cache hit even when it has no per-address entry.
     if (p === "Tor" && exits && now < expiry)
@@ -373,15 +374,25 @@ export function intelligence(
         .sort((a, b) => providerNames.indexOf(a) - providerNames.indexOf(b))
         .map(async (p) => [p, await get(p, address, force, localOnly, date)]),
     ).then((results) => {
-      for (const [p, { data, status, at }] of results) {
+      for (const [p, { data, status, at, coalesced }] of results) {
         if (
           !localOnly &&
           status !== "Disabled" &&
           (p !== "ExoneraTor" || date)
         ) {
-          const key = p + " cache";
-          health[key] = (health[key] || 0) + Number(status === "Cached");
-          health[p + " checks"] = (health[p + " checks"] || 0) + 1;
+          const category = coalesced
+            ? "shared"
+            : status === "Cached"
+              ? "cache"
+              : data
+                ? "success"
+                : status === "Rate limited"
+                  ? "waits"
+                  : ["Missing key", "Passive mode"].includes(status)
+                    ? "skipped"
+                    : "failed";
+          const key = p + " " + category;
+          health[key] = (health[key] || 0) + 1;
         }
         output.diagnostics[p] = status;
         if (data) {

@@ -23,7 +23,7 @@ All screenshots use isolated simulated data. [Mobile](docs/mobile.png) · [Inter
 
 ![Midnight Sentinel with a local map and simulated alerts](docs/midnight.png)
 
-## Upgrading to 2.0.4
+## Upgrading to 2.0.5
 
 Back up Sentinel first. In Home Assistant, update **HA Sentinel** under **Settings → Apps** and update the companion separately in HACS. Restart Home Assistant after the HACS change. Open **System Health** in Sentinel to check both versions. Companion snapshots must be enabled for the version check. An older companion or a stale signal displays as unconfirmed.
 
@@ -32,6 +32,16 @@ Back up Sentinel first. In Home Assistant, update **HA Sentinel** under **Settin
 - **Investigation Centre** keeps the original evidence, decision history and notes for each source. Add known devices, network labels or IP and ASN watches. A device match never unblocks or trusts a source.
 - **Attack Map → Historical replay → Explore & compare** compares periods, filters the calendar and saves annotated replay positions on the current device.
 - **Notifications** offers a generic delivery test, mobile address masking, grouped alerts and optional first-seen and reputation alerts. External checks require explicit provider setup. [Privacy and operating details](sentinel/DOCS.md#investigation-centre)
+
+## Local threat feeds
+
+In live monitoring, open **Settings → Local threat feeds**. Enable any of **OpenFilters**, **MISP Warning Lists**, **IPsum** and **Spamhaus DROP**, then save. All four start off, work without API keys and support Passive mode. The app downloads shared files and matches public IPs locally. Each file has a persistent 24–168 hour refresh interval. DROP downloads are at least an hour apart.
+
+- Open **System Health → Local threat intelligence** for coverage, validation times, request counts and refresh controls.
+- Filter **Investigation Centre** by feed matches or changes since the previous file. Open **IP Tools** to inspect any public IP from the cache.
+- Toggle **Current intelligence overlays** on the map to show scanner, VPN, proxy and high-risk network signals. During replay, today's matches remain separate from event-time evidence.
+
+Feed matches never change a ban or a login statistic. [Setup, limits and interpretation](sentinel/DOCS.md#local-threat-feeds)
 
 ## Free VPN, proxy and Tor checks
 

@@ -106,7 +106,10 @@ export function requestBudget(
       return Object.fromEntries(
         Object.keys(quotaDefaults).map((service) => [
           service,
-          state(service, now, true),
+          {
+            ...state(service, now, true),
+            requests: sessions.get(service) || 0,
+          },
         ]),
       );
     },

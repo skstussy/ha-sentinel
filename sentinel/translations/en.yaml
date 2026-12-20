@@ -1,0 +1,43 @@
+configuration:
+  demo:
+    name: Simulation mode
+    description: Use sample events. Turn off to monitor Home Assistant and enable live integrations.
+  trusted_proxies:
+    name: Trusted reverse proxies
+    description: Comma-separated addresses or networks allowed to supply forwarded client addresses. Leave empty for direct connections.
+  protected_networks:
+    name: Protected networks
+    description: Addresses or CIDRs excluded from proxy enforcement. Include your management networks before enabling enforcement.
+  geolite_auto_update:
+    name: Automatic GeoLite2 updates
+    description: Use the MaxMind credentials below to download local City and ASN databases.
+  maxmind_account_id:
+    name: MaxMind account ID
+    description: Numeric ID from the account with your free GeoLite2 subscription.
+  maxmind_license_key:
+    name: MaxMind download license key
+    description: Generate a separate license key in your MaxMind account for database updates.
+  backup_key:
+    name: Backup encryption passphrase
+    description: Choose your own secret of at least 24 characters. Keep a secure copy for recovery.
+  proxy_key:
+    name: Reverse proxy enforcement key
+    description: Leave blank unless you configure a compatible reverse proxy and protected networks. Use a separate random secret of at least 32 characters. ProxyCheck has its own field below.
+  abuseipdb:
+    name: AbuseIPDB API key
+    description: Optional abuse reports and reputation. The free tier allows 1,000 checks per day.
+  ipinfo:
+    name: IPinfo access token
+    description: Optional legacy IP information where available. Enable Plus in Sentinel only with an eligible token.
+  virustotal:
+    name: VirusTotal API key
+    description: Optional reputation checks. The public noncommercial API allows 4 requests per minute and 500 per day.
+  greynoise:
+    name: GreyNoise Community API key
+    description: Optional scanner intelligence. Free API access requires a business email and shares 50 weekly searches with the web app.
+  proxycheck:
+    name: ProxyCheck server API key
+    description: Optional VPN and proxy detection. Free up to 100 daily checks without a key or 1,000 with a server key.
+  ipapi_is:
+    name: ipapi.is lookup key
+    description: Optional network privacy signals. Use a lookup-only key. The free tier allows 1,000 daily checks.

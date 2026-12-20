@@ -1,3 +1,4 @@
+import { threatFeeds } from "./feeds.mjs";
 import { assessment, ipTools } from "./iptools.mjs";
 import { worse } from "./centre.mjs";
 import { quiet, due, snapshot } from "./operations.mjs";
@@ -30,11 +31,17 @@ export async function connect(store, health, env, opts) {
     store,
   );
   const reviews = banReviews(store, intel, budget);
+  const feeds = threatFeeds(store.db, () => store.config);
+  const refreshFeeds = (manual = false) =>
+    feeds.tick(manual).catch(() => {
+      if (!stopped) health["Threat feeds"] = "Storage unavailable";
+    });
   const tools = ipTools(
     store,
     intel,
     () => reviews.state().items,
     budget.usage,
+    feeds,
   );
   let ws,
     retry,
@@ -316,6 +323,7 @@ export async function connect(store, health, env, opts) {
     };
   }
   async function sync() {
+    void refreshFeeds();
     for (const [k, v] of notified)
       if (v.at < Date.now() - 300000) notified.delete(k);
     if (banfile) {
@@ -420,6 +428,8 @@ export async function connect(store, health, env, opts) {
   const interval = setInterval(sync, 45000);
   return {
     receive,
+    feeds,
+    refreshFeeds,
     async testNotification() {
       const c = store.config;
       if (
@@ -521,6 +531,7 @@ export async function connect(store, health, env, opts) {
       stopped = true;
       store.observeVerdicts(null);
       tools.stop();
+      feeds.stop();
       reviews.cancel();
       geo.stop();
       clearInterval(interval);

@@ -591,7 +591,7 @@ test("historical replay, pause, seek, dates and mobile layout", async ({
   await p.getByRole("button", { name: "Event map", exact: true }).click();
   await expect(p.getByLabel("Historical playback")).toBeVisible();
 });
-async function loadReviews(p, count = 12, amend = () => {}) {
+async function loadReviews(p, count = 12, amend = () => {}, extra = {}) {
   // Synthetic saved reviews isolate the dashboard from live HA and external services.
   const items = Array.from({ length: count }, (_, i) => ({
     ip: "192.0.2." + (i + 1),
@@ -617,7 +617,7 @@ async function loadReviews(p, count = 12, amend = () => {}) {
     await route.fulfill({
       response,
       json: state.all
-        ? { ...state, demo: false, all: [], bans: { items } }
+        ? { ...state, ...extra, demo: false, all: [], bans: { items } }
         : state,
     });
   });
@@ -1171,4 +1171,123 @@ test("anonymity votes and service names expand in the command view, case and rep
   await check(p.locator(".replay"));
   await p.getByTitle("Screenshot privacy").click();
   await expect(p.locator(".replay")).not.toContainText("Example VPN");
+});
+
+test("keyless feed settings, manual cooldown, offline investigation and mobile health", async ({
+  page: p,
+}) => {
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { once } = await import("node:events");
+  const { makeApp } = await import("../server.mjs");
+  const { providerTestIP } = await import("../shared.mjs");
+  const dir = mkdtempSync(join(tmpdir(), "fixture-feed-"));
+  const env = { ADMIN_PASSWORD: "test-only-password-1234", DATA_DIR: dir };
+  const original = globalThis.fetch;
+  const requests = [];
+  let app, server;
+  try {
+    globalThis.fetch = async (url) => {
+      requests.push(url);
+      if (!url.includes("MISP/misp-warninglists"))
+        throw Error("Unexpected host");
+      const list = Array.from({ length: 8 }, (_, i) => "192.0.2." + i);
+      if (url.includes("censys")) list.push(providerTestIP);
+      return Response.json({ type: "cidr", version: 20261014, list });
+    };
+    app = await makeApp(env, []);
+    server = app.app.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    await p.goto("http://127.0.0.1:" + server.address().port);
+    await p.getByPlaceholder("Administrator password").fill(env.ADMIN_PASSWORD);
+    await p.getByText("Sign in").click();
+    await p.locator("nav").getByText("Settings").click();
+    await p.getByText("API keys and free plans").click();
+    await expect(p.locator(".keyGuide a")).toHaveCount(7);
+    await expect(p.locator(".keyGuide")).toContainText("proxy_key");
+    await p.getByLabel("MISP Warning Lists").check();
+    await p.getByLabel("Automatically refresh selected feeds").uncheck();
+    await p.getByLabel("Feed refresh interval").fill("36");
+    await p.getByText("Save changes", { exact: true }).click();
+    await expect.poll(() => app.store.config.feedHours).toBe(36);
+    await p.getByTitle("System Health", { exact: true }).click();
+    expect(requests).toEqual([]);
+    const run = p.getByRole("button", { name: "Refresh due feeds" });
+    await run.click();
+    await expect(run).toBeDisabled();
+    await p.getByTitle("Refresh data").click();
+    await expect(p.locator(".feedBoard")).toContainText("MISP Censys · Ready");
+    await p.setViewportSize({ width: 360, height: 760 });
+    expect(
+      await p
+        .locator(".feedBoard")
+        .evaluate((e) => e.scrollWidth <= e.clientWidth + 1),
+    ).toBe(true);
+    await p.setViewportSize({ width: 1400, height: 900 });
+    await p.getByTitle("IP Tools", { exact: true }).click();
+    await p.getByLabel("IP address to investigate").fill(providerTestIP);
+    await p.getByRole("button", { name: "Run local tools" }).click();
+    await expect(p.locator(".threatEvidence")).toContainText(
+      "Suspected automated scanning · Censys",
+    );
+    expect(requests.length).toBe(2);
+    expect(requests.join()).not.toContain(providerTestIP);
+    expect(app.store.sensors().failed_logins).toBe(0);
+  } finally {
+    globalThis.fetch = original;
+    server?.close();
+    app?.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("current intelligence in clusters, case filters and replay stays separate from historical events", async ({
+  page: p,
+}) => {
+  const at = Date.UTC(2025, 1, 2),
+    priorAt = at - 86400000;
+  const info = {
+    hits: [
+      { feed: "MISP", operator: "Shodan", at },
+      { feed: "DROP", at },
+    ],
+    changes: [{ feed: "IPsum", prior: 4, score: 0, at, priorAt }],
+    coverage: 3,
+    complete: 3,
+  };
+  await p.emulateMedia({ reducedMotion: "reduce" });
+  await loadReviews(
+    p,
+    2,
+    (items) => {
+      items[1].review.ProxyCheck = { evidence: { at, vpn: true, proxy: true } };
+    },
+    {
+      threats: { "192.0.2.1": info },
+      feedHealth: { files: [{ id: "MISP Shodan" }] },
+    },
+  );
+  const map = p.locator(".commandMap");
+  await expect(map.locator(".intelRing")).toHaveCount(4);
+  await expect(map.locator(".rotatingIntel")).toHaveCount(0);
+  await map.getByTitle("Current intelligence overlays").click();
+  await expect(map.locator(".intelRing")).toHaveCount(0);
+  await p.locator("nav").getByText("Investigation Centre").click();
+  await p.getByLabel("Local feed evidence").selectOption("changes");
+  await expect(p.locator(".caseList button")).toHaveCount(1);
+  await p.locator(".caseList button").click();
+  await expect(p.locator(".threatEvidence")).toContainText(
+    "IPsum · 4 → 0 lists",
+  );
+  await expect(p.locator(".threatEvidence")).toContainText("Shodan");
+  await p.locator("nav").getByText("Overview").click();
+  await p.getByTitle("Expand map").click();
+  await p
+    .getByRole("button", { name: "Historical replay", exact: true })
+    .click();
+  await expect(p.locator(".replay .intelRing").first()).toBeVisible();
+  await p.getByTitle("Screenshot privacy").click();
+  await expect(p.locator(".replay .intelRing")).toHaveCount(0);
+  await expect(p.locator(".replay")).not.toContainText("Shodan");
 });

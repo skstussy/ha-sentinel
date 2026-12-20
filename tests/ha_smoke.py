@@ -49,7 +49,7 @@ async def run(path):
             {"values": values, "last": [{"id": 1, "ip": "omitted"}]},
         )
         await hass.async_block_till_done()
-        assert versions == [{"version": "2.0.4"}]
+        assert versions == [{"version": "2.0.5"}]
         assert hass.states.get(key).state == "37"
         assert hass.states.get(key).attributes["last"] == [{"id": 1}]
         assert (

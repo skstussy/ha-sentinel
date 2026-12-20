@@ -235,10 +235,13 @@ export async function makeApp(env = process.env, args = process.argv) {
       ]),
     ).toString("hex");
     if (req.query.rev === rev) return res.json({ now: Date.now(), rev });
+    const state = store.state(health, live?.native),
+      bans = live?.reviews.state();
     res.json({
-      ...store.state(health, live?.native),
+      ...state,
+      ...live?.feeds.dashboard(state, bans),
       usage: live?.usage(),
-      bans: live?.reviews.state(),
+      bans,
       rev,
     });
   });
@@ -310,6 +313,14 @@ export async function makeApp(env = process.env, args = process.argv) {
       store.audit(req.actor, "Notification test");
       return res.json({ ok: true });
     }
+    if (req.body?.action === "refresh-feeds") {
+      if (!live || !store.config.feeds.length)
+        return res
+          .status(400)
+          .json({ error: "Enable a feed in live monitoring first." });
+      void live.refreshFeeds(true);
+      return res.json({ ok: true });
+    }
     if (req.body?.action === "test-provider") {
       if (!live)
         return res.status(400).json({ error: "Disabled in demo mode." });
@@ -370,6 +381,7 @@ export async function makeApp(env = process.env, args = process.argv) {
     }
     const error = store.action(req.body || {}, req.actor, req.peer);
     if (error) return res.status(400).json({ error });
+    if (req.body.action === "settings") void live?.refreshFeeds();
     res.json({ ok: true });
   });
   app.use(express.static("dist", { redirect: false }));

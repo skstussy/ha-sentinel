@@ -330,7 +330,74 @@ export const rules = [
   ],
   ["Failure spike", "Failures across all sources in 5 minutes", 25, 20],
 ];
+// Context only. Do not alter historical event scores or trigger policy actions.
+export function threatSummary({ hits = [], attempts = 0, known = false } = {}) {
+  const labels = [];
+  const scanners = hits.filter((h) => ["MISP", "OpenFilters"].includes(h.feed));
+  const scanner = scanners.some((h) => !h.stale);
+  const operators = scanners
+    .filter((h) => h.operator && !h.stale)
+    .map((h) => h.operator);
+  const sum = hits.find((h) => h.feed === "IPsum");
+  const drop = hits.find((h) => h.feed === "DROP");
+  const risk = !!drop && !drop.stale;
+  const listed = !!sum && !sum.stale;
+  const families = Number(scanner) + Number(risk || listed);
+  if (scanner)
+    labels.push(
+      "Suspected automated scanning" +
+        (operators.length ? " · " + operators.join(" / ") : ""),
+    );
+  if (risk) labels.push("High-risk network · DROP");
+  if (listed)
+    labels.push(
+      "IPsum · " +
+        sum.score +
+        (sum.score === 1 ? " list" : " lists") +
+        (sum.score >= 3 ? " · Elevated" : ""),
+    );
+  if (hits.some((h) => h.stale)) labels.push("Stale match");
+  if (attempts >= 3) labels.push("Repeated authentication failures");
+  if (known)
+    labels.push("Possible device error · registered address and client match");
+  // A named scanner range is more specific than a generic scanner list.
+  // IPsum is an aggregate and can already contain DROP. Never add their scores.
+  const confidence =
+    risk || operators.length
+      ? "High"
+      : scanner || (listed && sum.score >= 3)
+        ? "Moderate"
+        : listed
+          ? "Low"
+          : "Unknown";
+  return { labels, families, scanner, risk, confidence };
+}
+export const feedCatalog = {
+  OpenFilters: [
+    "OpenFilters",
+    "Known internet scanner ranges",
+    "https://github.com/OpenFilters/internet-scanners",
+  ],
+  MISP: [
+    "MISP Warning Lists",
+    "Censys and Shodan scanner ranges",
+    "https://github.com/MISP/misp-warninglists",
+  ],
+  IPsum: [
+    "IPsum",
+    "Number of lists reporting an address",
+    "https://github.com/stamparm/ipsum",
+  ],
+  DROP: [
+    "Spamhaus DROP",
+    "High-risk networks · The Spamhaus Project",
+    "https://www.spamhaus.org/blocklists/do-not-route-or-peer/",
+  ],
+};
 export const defaults = {
+  feeds: [],
+  feedAuto: true,
+  feedHours: 24,
   destination: true,
   lat: 51,
   lon: 5,

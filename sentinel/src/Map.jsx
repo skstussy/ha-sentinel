@@ -19,9 +19,11 @@ import {
   Play,
   Pause,
   House,
+  RadioTower,
   Globe2,
 } from "lucide-react";
 import { Badge, ClusterPanel, ipCount, pinColor, place } from "./Clusters.jsx";
+import { ThreatContext, mapSignals, rings } from "./Threats";
 import { mapClusters, clusterView } from "./clusters.mjs";
 import { levels, severity, colors, located } from "../shared.mjs";
 const project = geoEquirectangular()
@@ -124,6 +126,8 @@ export function World({
       go(3, { country, a: start, b: end + 1, level: risk });
   }
 
+  const signals = React.useContext(ThreatContext);
+  const [overlays, showOverlays] = useState(true);
   const [heat, setHeat] = useState(false),
     [follow, track] = useState(true),
     [spin, turn] = useState(command),
@@ -500,6 +504,16 @@ export function World({
                   {pos === 100 ? "Live" : "Go live"}
                 </button>
               )}
+              {!masked && (
+                <button
+                  aria-pressed={overlays}
+                  title="Current intelligence overlays"
+                  className={overlays ? "on" : ""}
+                  onClick={() => showOverlays(!overlays)}
+                >
+                  <RadioTower />
+                </button>
+              )}
               <button
                 title="Country heatmap"
                 aria-pressed={heat}
@@ -871,6 +885,8 @@ export function World({
             {markers.map((point) => {
               const { e, x, y, n } = point;
               const color = pinColor(e);
+              const marks =
+                overlays && !masked ? mapSignals(point, signals) : [];
               const multiple = point.members.size > 1;
               const radius = 4 + Math.min(2, Math.log(n) / 2);
               return (
@@ -898,6 +914,12 @@ export function World({
                         " " +
                         (masked ? e.country || "source" : e.ip)
                   }
+                  aria-description={
+                    marks.length
+                      ? "Current signals · " +
+                        marks.map((i) => rings[i][0]).join(", ")
+                      : undefined
+                  }
                   onPointerDown={(evt) => evt.stopPropagation()}
                   onPointerEnter={(e) => {
                     if (e.pointerType !== "touch" && !wall) tip(point);
@@ -922,6 +944,20 @@ export function World({
                   }
                   fill={color}
                 >
+                  {marks.map((id, i) => (
+                    <circle
+                      key={id}
+                      className={"intelRing" + (!calm ? " rotatingIntel" : "")}
+                      r={(multiple ? 19 : 11) + i * 3}
+                      fill="none"
+                      stroke={rings[id][1]}
+                      strokeWidth="2"
+                      strokeDasharray={rings[id][2]}
+                      pointerEvents="none"
+                    >
+                      <title>{rings[id][0]}</title>
+                    </circle>
+                  ))}
                   {(replay || command) && !calm && (
                     <circle className="arrive2" r="15" pointerEvents="none" />
                   )}
@@ -1036,6 +1072,17 @@ export function World({
       {!small && (
         <footer>
           <div className="legend">
+            {overlays && !masked && (
+              <span className="intelLegend">
+                Current signals{" "}
+                {rings.map(([name, color]) => (
+                  <span key={name}>
+                    <i style={{ borderColor: color }} />
+                    {name}
+                  </span>
+                ))}
+              </span>
+            )}
             {(replay || reviewsOnly) && (
               <span>
                 <i

@@ -242,7 +242,7 @@ export function BanReview({
           <summary>
             <Mask>{ip}</Mask> · Banned{" "}
             {banned == null ? "at an unknown time" : date(banned)}{" "}
-            {!masked && <SourceEvidence record={{ review }} />}
+            {!masked && <SourceEvidence record={{ ip, review }} />}
             <small>
               {!eligible
                 ? "Local or reserved · skipped"
@@ -255,7 +255,7 @@ export function BanReview({
           </summary>
           {review && !masked && (
             <>
-              <SourceEvidence detail record={{ review }} />
+              <SourceEvidence detail record={{ ip, review }} />
               <Evidence review={review} />
               <button className="btn" onClick={() => go(4, { sourceIp: ip })}>
                 Compare device activity

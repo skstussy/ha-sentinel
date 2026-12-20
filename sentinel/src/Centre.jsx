@@ -704,6 +704,7 @@ export function Centre({ state, initial, action, api, go, masked }) {
     () => new Map(state.files?.map((f) => [f.ip, f.stage])),
     [state.files],
   );
+  const [feedFilter, setFeedFilter] = useState("");
   const [onlyConflicts, filterConflicts] = useState(false);
   const { choices, conflicts, sources } = useMemo(() => {
     const bans = banRecords(state.bans);
@@ -735,6 +736,7 @@ export function Centre({ state, initial, action, api, go, masked }) {
     );
   const matches = choices.filter(
     (a) =>
+      (!feedFilter || state.threats?.[a]?.[feedFilter]?.length) &&
       (!onlyConflicts || conflicts.has(a)) &&
       (a + " " + (byIP.get(a) || "Unfiled"))
         .toLowerCase()
@@ -754,6 +756,17 @@ export function Centre({ state, initial, action, api, go, masked }) {
             value={search}
             onChange={(e) => set(e.target.value)}
           />
+          {(state.feedHealth?.files.length > 0 || feedFilter) && (
+            <select
+              aria-label="Local feed evidence"
+              value={feedFilter}
+              onChange={(e) => setFeedFilter(e.target.value)}
+            >
+              <option value="">All local evidence</option>
+              <option value="hits">Feed matches</option>
+              <option value="changes">Changed since previous file</option>
+            </select>
+          )}
           {(conflicts.size > 0 || onlyConflicts) && (
             <button
               className="btn"

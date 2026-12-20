@@ -1,3 +1,13 @@
+# 2.0.5
+
+- Add four optional keyless feeds for local matching. OpenFilters and MISP identify scanner ranges, IPsum shows list counts and Spamhaus DROP flags high-risk networks.
+- Check coverage, file updates, cache use and request limits in System Health. Persistent cooldowns cover automatic and manual downloads, failures and restarts.
+- Compare current and previous files in Investigation Centre and IP Tools. Review scanner names, confidence, repeated failures and possible device errors without changing bans, scores or event history.
+- Toggle animated scanner, VPN, proxy and high-risk indicators on the map and in replay. Privacy, low resource and reduced motion settings are respected.
+- Find friendly app configuration labels, credential help and free plan links in Settings. Provider cache statistics now separate successful checks, waits and failures.
+
+Back up Sentinel, update the app and HACS companion separately and restart Home Assistant for the companion. All new feeds start off. In live monitoring open **Settings → Local threat feeds**. DROP downloads are at least one hour apart. [Setup, privacy and limits](https://github.com/skstussy/ha-sentinel/blob/v2.0.5/sentinel/DOCS.md#local-threat-feeds). No new Home Assistant permissions are required.
+
 # 2.0.4
 
 - Check IPv4 and IPv6 addresses locally against shared X4BNet VPN ranges. Optionally add ProxyCheck and ipapi.is for VPN, proxy, Tor and service names.

@@ -1,8 +1,20 @@
 import ipaddr from "ipaddr.js";
 import { isIP } from "node:net";
 import { z } from "zod";
-import { quotaCaps, quotaDefaults, providerNames } from "./shared.mjs";
+import {
+  feedCatalog,
+  quotaCaps,
+  quotaDefaults,
+  providerNames,
+} from "./shared.mjs";
 export const configSchema = z.strictObject({
+  feeds: z
+    .array(z.enum(Object.keys(feedCatalog)))
+    .max(4)
+    .refine((v) => new Set(v).size === v.length)
+    .default([]),
+  feedAuto: z.boolean().default(true),
+  feedHours: z.int().min(24).max(168).default(24),
   quotas: z
     .strictObject(
       Object.fromEntries(

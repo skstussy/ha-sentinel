@@ -627,3 +627,63 @@ main > .briefing {
     gap: 6px;
   }
 }
+
+.feedBoard,
+.keyGuide {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.feedOptions {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(245px, 100%), 1fr));
+}
+.feedOptions > div {
+  padding: 13px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.feedOptions small,
+.threatEvidence small {
+  display: block;
+  line-height: 1.55;
+  margin-top: 4px;
+}
+.feedOptions label {
+  margin: 0;
+}
+.keyGuide summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.keyGuide a,
+.feedOptions a {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.world header,
+.world header .row,
+.world footer,
+.legend .intelLegend {
+  flex-wrap: wrap;
+}
+.legend .intelLegend i {
+  border: 2px dashed;
+  border-radius: 50%;
+  width: 11px;
+  height: 11px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rotatingIntel {
+    animation: turnIntel 12s linear infinite;
+    transform-origin: center;
+    transform-box: fill-box;
+  }
+}
+@keyframes turnIntel {
+  to {
+    transform: rotate(360deg);
+  }
+}

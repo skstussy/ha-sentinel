@@ -63,6 +63,7 @@ import "./command.css";
 import "./studio.css";
 import { Centre } from "./Centre";
 import { IPTools } from "./IPTools";
+import { FeedSettings } from "./Threats";
 import { Health as SystemHealth } from "./Studio";
 import { Command, Briefing } from "./Command.jsx";
 import { Workspace } from "./Workspace.jsx";
@@ -260,19 +261,21 @@ function App() {
         update((old) => ({ ...old, config: payload.config }));
       await refresh();
       say(
-        action === "save-reviewed-cache"
-          ? "Saved cached verdicts to Investigation Centre"
-          : action === "clear-manual-history"
-            ? "Cleared saved manual verdicts"
-            : action === "archive-test"
-              ? "Test archived · Restore in Activity Log"
-              : action === "restore-test"
-                ? "Test restored"
-                : action === "import-bans"
-                  ? "Ban investigation started"
-                  : action === "cancel-import"
-                    ? "Ban investigation stopped"
-                    : "Saved · " + action,
+        action === "refresh-feeds"
+          ? "Checking due feeds · limits apply"
+          : action === "save-reviewed-cache"
+            ? "Saved cached verdicts to Investigation Centre"
+            : action === "clear-manual-history"
+              ? "Cleared saved manual verdicts"
+              : action === "archive-test"
+                ? "Test archived · Restore in Activity Log"
+                : action === "restore-test"
+                  ? "Test restored"
+                  : action === "import-bans"
+                    ? "Ban investigation started"
+                    : action === "cancel-import"
+                      ? "Ban investigation stopped"
+                      : "Saved · " + action,
       );
       return true;
     } catch (e) {
@@ -477,6 +480,7 @@ function App() {
         </div>
       </aside>
       <EvidenceProvider
+        threats={p.mask || p.privacy || wall ? undefined : state.threats}
         signals={p.mask || p.privacy || wall ? undefined : state.manualSignals}
       >
         <div className="toolbar">
@@ -707,7 +711,7 @@ function App() {
             {...{ state, action, go, api, download }}
           />
         )}
-        {page === 14 && <SystemHealth state={state} />}
+        {page === 14 && <SystemHealth state={state} action={action} />}
         {page === 12 && (
           <Command
             {...{ state, mapProps, go, open, now, err, wall, setWall }}
@@ -1838,6 +1842,7 @@ function SettingsForm({ page, config, health, demo, action, usage }) {
             1,
             3650,
           )}
+          <FeedSettings config={c} change={change} demo={demo} />
           <h3>Intelligence providers</h3>
           {field(
             "staleHours",

@@ -25,6 +25,7 @@ import {
   severity,
   levels,
 } from "../shared.mjs";
+import { ThreatContext, ThreatEvidence } from "./Threats";
 const flags = import.meta.glob("../node_modules/flag-icons/flags/4x3/*.svg", {
   eager: true,
   query: "?url",
@@ -32,7 +33,7 @@ const flags = import.meta.glob("../node_modules/flag-icons/flags/4x3/*.svg", {
 });
 
 const SavedSignals = React.createContext(null);
-export function EvidenceProvider({ signals, children }) {
+export function EvidenceProvider({ signals, threats, children }) {
   const index = React.useMemo(() => {
     const byIP = new Map();
     for (const item of signals || []) {
@@ -41,9 +42,15 @@ export function EvidenceProvider({ signals, children }) {
     }
     return byIP;
   }, [signals]);
+  const context = React.useMemo(
+    () => ({ index, threats, markers: new WeakMap() }),
+    [index, threats],
+  );
   return (
     <SavedSignals.Provider value={index}>
-      <main>{children}</main>
+      <ThreatContext.Provider value={context}>
+        <main>{children}</main>
+      </ThreatContext.Provider>
     </SavedSignals.Provider>
   );
 }
@@ -128,9 +135,14 @@ function NetworkDetails({ rows }) {
 
 export function SourceEvidence({ record, detail, context, saved = true }) {
   const index = React.useContext(SavedSignals);
+  const base = (
+    <>
+      <ThreatEvidence record={record} saved={saved} detail={detail} />
+      <Evidence record={record} detail={detail} context={context} />
+    </>
+  );
   const manual = saved && index?.get(record?.ip);
-  if (!manual)
-    return <Evidence record={record} detail={detail} context={context} />;
+  if (!manual) return base;
   const observations = {},
     date = utcDay(record.time || record.banned);
   let historic;
@@ -146,7 +158,7 @@ export function SourceEvidence({ record, detail, context, saved = true }) {
   const tags = networkTags(rows);
   return (
     <>
-      <Evidence record={record} detail={detail} context={context} />
+      {base}
       {detail && rows.length > 0 ? (
         <div className="networkNotice">
           <strong>Latest IP Tools checks</strong>

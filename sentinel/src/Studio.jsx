@@ -1,3 +1,4 @@
+import { FeedDashboard } from "./Threats";
 import React, { useState, useRef, useMemo, useEffect } from "react";
 import {
   Radio,
@@ -424,7 +425,7 @@ export function Inspector({ e, state, close, go, open }) {
     </dialog>
   );
 }
-export function Health({ state }) {
+export function Health({ state, action }) {
   const { health: h, config: c, now, usage } = state;
   const active =
     c.companion && h.companionSeen && now - h.companionSeen < 120000;
@@ -470,10 +471,12 @@ export function Health({ state }) {
           </span>
         ))}
       </div>
+      <FeedDashboard state={state} action={action} />
       <h3>Request budgets</h3>
       <small>
-        Local rolling limits · cache hits since startup · 31-day projection at
-        the past week's average. Shared API keys can have less available.
+        Rolling limits · requests and lookup outcomes since startup · cache
+        share of successful checks · 31-day projection at the past week's
+        average. Shared API keys can have less available.
       </small>
       {!usage && (
         <p>
@@ -484,7 +487,8 @@ export function Health({ state }) {
       {Object.entries(usage || {}).map(([p, u]) => {
         const caps = u.limits || c.quotas[p],
           hits = h[p + " cache"] || 0,
-          total = h[p + " checks"] || 0;
+          success = h[p + " success"] || 0,
+          total = hits + success;
         return (
           <div key={p} className="row2">
             <span>
@@ -504,7 +508,19 @@ export function Health({ state }) {
               {p !== "MaxMind" &&
                 (total
                   ? Math.round((hits / total) * 100) + "% cached"
-                  : "No checks")}
+                  : "No successful checks")}
+              <small>
+                {u.requests || 0} outbound
+                {p !== "MaxMind" && (
+                  <>
+                    {" "}
+                    · {hits} cached · {success} fresh · {h[p + " waits"] || 0}{" "}
+                    waits · {h[p + " failed"] || 0} failed ·{" "}
+                    {h[p + " skipped"] || 0} skipped · {h[p + " shared"] || 0}{" "}
+                    shared
+                  </>
+                )}
+              </small>
               <small>
                 Projected {Math.ceil((u.used.week * 31) / 7)} / {caps.month}
               </small>

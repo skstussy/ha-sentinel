@@ -155,7 +155,33 @@ The investigation report is generated locally from the source's retained events.
 
 Use **IP Intelligence → Isolated test mode** to preview single, repeated or conflicting results. Simulated map positions and provider data are synthetic. Clear the simulation or leave the page to discard it. No credentials are sent, and the preview cannot trigger alerts, change blocks or affect Home Assistant statistics. For repository tests, set `TEST_MMDB_DIR` to the folder holding the four public MaxMind test fixtures pinned in the validation workflow. The tests use controlled responses for external APIs.
 
+## Local threat feeds
+
+1. In live monitoring, open **Settings → Local threat feeds**. Choose the feeds you want and select **Save changes**. All four are optional and disabled on installation and upgrade. They need no credentials. The Home Assistant theme remains the default and Midnight Sentinel is available under Appearance.
+2. Automatic refresh checks for due files on startup, after saving settings and about every 45 seconds. Only due files trigger a request. To control downloads yourself, turn off **Automatically refresh selected feeds**, save and use **System Health → Local threat intelligence → Refresh due feeds**. This control respects the same limits. Simulation never downloads feeds.
+3. Check each file's status in **System Health**. The default interval is 24 hours. Set a whole number from 24 to 168 hours. Each attempt, including a failed or interrupted request, starts the file's cooldown. Repeated clicks, disabling and re-enabling a feed, and restarts preserve these limits. The app honours Retry-After and exhausted quota headers across files on the same feed host. Separate installations have separate limits.
+4. Open **Investigation Centre** and filter **Local feed evidence**. Choose **Feed matches** or **Changed since previous file**. Select a source to see the latest result, dates and changes from the previous distinct file. No ban reimport is needed. In **IP Tools**, run local tools to inspect another public IP.
+
+| Feed | What a match tells you |
+| --- | --- |
+| [OpenFilters](https://github.com/OpenFilters/internet-scanners) | The address falls in a published internet scanner range. A generic match does not identify an operator. |
+| [MISP Warning Lists](https://github.com/MISP/misp-warninglists) | The Censys and Shodan lists add operator names when the address matches. Scanning can be legitimate research. |
+| [IPsum](https://github.com/stamparm/ipsum) | The number of contributing lists that include the address. Sentinel marks three or more as elevated. Lists can overlap. |
+| [Spamhaus DROP](https://www.spamhaus.org/blocklists/do-not-route-or-peer/) | The Spamhaus Project lists the network as high risk. Sentinel preserves the publication date and copyright with each file. IPv4 and IPv6 downloads are staggered by at least one hour. In manual mode, return when the second file is eligible. |
+
+**Privacy and caching.** Downloads go to fixed HTTPS paths on GitHub's raw content host and The Spamhaus Project. These hosts see your connection's public IP. Sentinel sends no monitored address, event, home location or API key for a feed download. Feed updates are independent of Active OSINT. Passive mode still permits selected shared file downloads. Turn off all feed selections to stop matching and downloads. Previously saved files and cooldowns remain in the local database. No feed data is bundled.
+
+Each file has a timeout and size limit. Valid files are indexed locally and revalidated with an ETag where available. Empty, malformed or unexpectedly small replacements leave the last valid file in place. A failed refresh or an overdue file marks matches stale. Stale matches do not increase confidence or light up the feed overlays. Matching stops 48 hours after the refresh interval elapses until a valid update arrives. The date shown for a match is the last successful validation time. A change compares the last two distinct files and does not establish exactly when the reputation changed.
+
+**Interpreting results.** Confidence describes the strongest current network label. A named operator or DROP match gives high confidence, a generic scanner range or at least three IPsum listings gives moderate confidence, and fewer IPsum listings give low confidence. Missing or stale evidence leaves confidence unknown. OpenFilters and MISP count as one scanner family. IPsum and DROP count as one risk family. Counts never add up to a probability of abuse. Three or more loaded failures receive a repeated-failure label. A possible device error requires a registered address and a matching client in a forwarded Home Assistant log. Clients can be spoofed and networks shared. Verify the device independently before changing a ban.
+
+**Current intelligence overlays** mark scanner ranges, reported VPNs and proxies, and DROP networks. Clusters show the combined signals from member addresses. Select a marker to inspect the sources. Overlays use current feed matches and available network observations, including saved IP Tools results. During historical replay, these clues do not rewrite the original evidence. Privacy mode hides the overlays. Reduced motion and low resource settings stop their animation. Feed results never create login attempts, issue alerts or change policy.
+
+**Reading the counters.** Local comparisons count applicable usable files per unique public address in the loaded dashboard. Refreshing the page does not accumulate comparisons. Each comparison uses zero per-address requests. File requests persist across restarts. Provider request budgets track actual outbound attempts over rolling windows. The counters since startup show successful fresh checks, cache hits, waits, failures, skipped checks and shared concurrent calls separately. Cache share divides hits by fresh successes plus hits. One check may require multiple outbound requests.
+
 ## Intelligence and privacy
+
+Open **Settings → API keys and free plans** in Sentinel for signup and token links. The Home Assistant app configuration shows friendly names for the same option keys. The reverse proxy enforcement key (`proxy_key`) is a locally generated secret for an optional reverse proxy integration. Leave it blank unless setting up that integration. ProxyCheck uses `proxycheck`. The backup passphrase uses `backup_key`.
 
 External lookups are off by default. In Settings enable only providers whose disclosure rules, quotas and licenses you accept. Home Assistant app credential names are shown in parentheses. Enter secrets in app options or server environment only. Restart after changing credentials. No attempted user, endpoint, home coordinates or HA credential is sent to intelligence providers.
 
