@@ -1,3 +1,4 @@
+import { Help } from "./Help";
 import { Signals, Schedule } from "./Evidence";
 import { FeedDashboard } from "./Threats";
 import React, { useState, useRef, useMemo, useEffect } from "react";
@@ -427,6 +428,40 @@ export function Inspector({ e, state, close, go, open }) {
     </dialog>
   );
 }
+function CacheSummary({ health, usage }) {
+  if (!usage) return null;
+  const sum = (kind) =>
+    Object.keys(usage).reduce((n, p) => n + (health[p + " " + kind] || 0), 0);
+  const hits = sum("cache"),
+    fresh = sum("success"),
+    total = hits + fresh;
+  return (
+    <div className="cacheStrip">
+      <div>
+        <strong>
+          {total
+            ? Math.round((100 * hits) / total) + "% cached"
+            : "No results yet"}
+        </strong>
+        <meter
+          min="0"
+          max={total || 1}
+          value={hits}
+          aria-label="Successful provider checks served from cache"
+        />
+      </div>
+      <div>
+        <b>
+          {hits} reused · {fresh} fresh
+        </b>
+        <small>
+          Successful provider checks since startup. A shared list can answer
+          many checks with one download. Quotas count outbound requests.
+        </small>
+      </div>
+    </div>
+  );
+}
 export function Health({ state, action }) {
   const { health: h, config: c, now, usage } = state;
   const active =
@@ -475,7 +510,15 @@ export function Health({ state, action }) {
       </div>
       <Schedule state={state} />
       <FeedDashboard state={state} action={action} />
-      <h3>Request budgets</h3>
+      <h3>
+        Request budgets{" "}
+        <Help
+          topic="feeds"
+          first="Cached, fresh and outbound"
+          label="Cache and quota guide"
+        />
+      </h3>
+      <CacheSummary health={h} usage={usage} />
       <small>
         Rolling limits · requests and lookup outcomes since startup · cache
         share of successful checks · 31-day projection at the past week's

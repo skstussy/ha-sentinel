@@ -33,6 +33,10 @@ Back up Sentinel first. In Home Assistant, update **HA Sentinel** under **Settin
 - **Attack Map → Historical replay → Explore & compare** compares periods, filters the calendar and saves annotated replay positions on the current device.
 - **Notifications** offers a generic delivery test, mobile address masking, grouped alerts and optional first-seen and reputation alerts. External checks require explicit provider setup. [Privacy and operating details](sentinel/DOCS.md#investigation-centre)
 
+## In-app help
+
+Choose **Help** beside the page title to search explanations or browse six topics. **Explain VPN results** compares provider answers with range misses. In **System Health**, the cache summary counts successful checks since startup. The scheduling panel explains when the next automatic review can run. Help searches stay in the browser. Close the panel with the close button or Escape to resume your work.
+
 ## VPN evidence and scheduled reviews
 
 - **Command Center → VPN disputes** opens cases where current provider answers disagree. **What’s changed** links to sources with new or removed listings, changed abuse scores or changed network evidence. These controls appear when there are results to review.

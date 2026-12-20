@@ -1,0 +1,282 @@
+.guideTrigger,
+.guideBody button {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--ink);
+  padding: 7px 11px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  cursor: pointer;
+  min-height: 36px;
+  transition:
+    background 0.18s,
+    border-color 0.18s;
+}
+.guideTrigger {
+  font-size: 12px;
+  font-weight: 600;
+  align-self: center;
+  white-space: normal;
+}
+.guideTrigger svg,
+.guideTabs svg,
+.guideFind svg,
+.guideIntro svg {
+  color: var(--accent);
+}
+.guideTrigger:hover,
+.guideBody button:hover,
+.guideTabs button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--touch);
+}
+.guideDialog {
+  max-width: calc(100vw - 24px);
+  width: min(665px, calc(100vw - 24px));
+  padding: 0;
+  max-height: 92dvh;
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 21px;
+  margin: auto;
+  box-shadow: 0 22px 100px #02091766;
+  overscroll-behavior: contain;
+}
+.guideDialog::backdrop {
+  background: #08192c88;
+  backdrop-filter: blur(4px);
+}
+.guideBody {
+  display: flex;
+  flex-direction: column;
+  height: min(740px, 88dvh);
+  padding: 22px 24px 0;
+  gap: 14px;
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  overflow: auto;
+}
+.guideTop,
+.guideFind,
+.guideTabs,
+.guideIntro,
+.guideResults summary,
+.scheduleExplain,
+.caseCoverage {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.guideTop {
+  justify-content: space-between;
+}
+.guideTop button {
+  height: 40px;
+  width: 40px;
+  flex-shrink: 0;
+}
+.guideBody small {
+  display: block;
+  color: var(--subtle);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-weight: 650;
+}
+.guideTop h2 {
+  font-size: 21px;
+  font-weight: 650;
+  margin: 0;
+  padding: 0;
+  color: var(--ink);
+}
+.guideFind {
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.guideFind:focus-within {
+  outline: 2px solid var(--accent);
+}
+.guideFind input {
+  width: 100%;
+  min-width: 0;
+  height: 42px;
+  background: transparent;
+  color: var(--ink);
+  border: none;
+  outline: none;
+  padding: 0;
+  font-size: 15px;
+}
+.guideTabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.guideTabs button {
+  font-size: 13px;
+  min-height: 40px;
+  justify-content: flex-start;
+  white-space: normal;
+  text-align: left;
+}
+.guideTabs svg {
+  width: 16px;
+}
+.guideIntro {
+  background: linear-gradient(110deg, var(--touch), var(--surface));
+  padding: 16px;
+  border-radius: 14px;
+  align-items: flex-start;
+  margin-bottom: 10px;
+}
+.guideIntro svg {
+  margin-top: 2px;
+  width: 22px;
+  height: 22px;
+}
+.guideResults {
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-height: 140px;
+  padding: 2px 5px 18px 2px;
+}
+.guideResults p {
+  margin: 4px 0 0;
+  color: var(--subtle);
+  line-height: 1.55;
+}
+.guideResults details {
+  border-bottom: 1px solid var(--line);
+}
+.guideResults summary {
+  list-style: none;
+  padding: 14px 0;
+  cursor: pointer;
+  line-height: 1.4;
+  font-weight: 600;
+}
+.guideResults summary::-webkit-details-marker {
+  display: none;
+}
+.guideResults summary svg {
+  color: var(--accent);
+  transition: transform 0.18s;
+}
+.guideResults details[open] svg {
+  transform: rotate(90deg);
+}
+.guideResults details p {
+  padding: 0 12px 15px 28px;
+  margin: 0;
+}
+.guideResults summary:focus-visible {
+  outline-offset: -2px;
+}
+.evSignals .caseCoverage,
+.scheduleExplain {
+  padding: 12px 16px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.caseCoverage > div,
+.scheduleExplain > div {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.scheduleExplain {
+  background: var(--surface);
+  border-radius: 12px;
+  border: 1px solid var(--line);
+}
+.scheduleExplain small,
+.evSchedule small {
+  display: block;
+  line-height: 1.55;
+}
+.evSchedule .guideTrigger {
+  margin-top: 8px;
+}
+
+.cacheStrip {
+  display: grid;
+  grid-template-columns: minmax(110px, 1fr) 2fr;
+  align-items: center;
+  gap: 16px;
+  border-radius: 14px;
+  padding: 15px;
+  background: var(--touch);
+}
+.cacheStrip meter {
+  width: 100%;
+  height: 15px;
+  display: block;
+}
+.cacheStrip meter::-webkit-meter-optimum-value {
+  background: var(--accent);
+}
+.cacheStrip strong {
+  font-size: 22px;
+  letter-spacing: -0.02em;
+  display: block;
+  line-height: 1.4;
+}
+.cacheStrip small {
+  display: block;
+  line-height: 1.55;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-calm="true"]) .guideDialog[open],
+  html:not([data-calm="true"]) .guideResults {
+    animation: evReveal 0.19s ease-out;
+  }
+}
+@media (max-width: 1200px) {
+  .guideGlobal span {
+    display: none;
+  }
+  .guideGlobal {
+    padding: 7px;
+  }
+}
+@media (max-width: 560px) {
+  .guideTabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .guideTabs button {
+    font-size: 12px;
+    gap: 5px;
+    padding: 6px;
+    min-height: 38px;
+  }
+  .guideTop h2 {
+    font-size: 17px;
+  }
+  .guideBody {
+    padding: 14px 12px 0;
+    gap: 10px;
+  }
+  .guideIntro {
+    padding: 12px;
+  }
+  .guideResults details p {
+    padding-inline: 4px;
+  }
+  .cacheStrip {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+}

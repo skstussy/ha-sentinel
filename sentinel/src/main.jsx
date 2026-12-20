@@ -1,3 +1,4 @@
+import { Help } from "./Help";
 import { ReviewSettings } from "./Evidence";
 import React, { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
@@ -63,6 +64,7 @@ import "./themes.css";
 import "./command.css";
 import "./studio.css";
 import "./evidence.css";
+import "./help.css";
 import { Centre } from "./Centre";
 import { IPTools } from "./IPTools";
 import { FeedSettings } from "./Threats";
@@ -494,6 +496,7 @@ function App() {
             <Menu />
           </button>
           <h1>{pages[page]}</h1>
+          {!wall && <Help page={pages[page]} />}
           {demo && (
             <button className="demo" onClick={() => go(9)}>
               <FlaskConical />

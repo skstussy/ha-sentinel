@@ -1,3 +1,4 @@
+import { Help } from "./Help";
 import React, { useMemo, useState, useEffect } from "react";
 import {
   Activity,
@@ -28,6 +29,9 @@ const date = (t) =>
       : "Time unknown";
 export function ReviewSettings({ config, change, demo }) {
   const c = { ...reviewDefaults, ...config };
+  const enabled = c.reviewServices.filter((n) => c.providers.includes(n));
+  const duration = (h) =>
+    h % 24 === 0 ? h / 24 + (h === 24 ? " day" : " days") : h + " hours";
   const toggle = (key, title) => (
     <label>
       <input
@@ -97,6 +101,28 @@ export function ReviewSettings({ config, change, demo }) {
           </label>
         ))}
       </div>
+      <div className="scheduleExplain">
+        <div>
+          <b>
+            {!c.reviewAuto
+              ? "Automatic reviews are off"
+              : c.osintMode !== "active"
+                ? "Waiting for Active OSINT"
+                : !enabled.length
+                  ? "Select at least one enabled service"
+                  : enabled.length +
+                    " selected services · up to " +
+                    c.reviewDaily +
+                    " addresses per day"}
+          </b>
+          <small>
+            High priority every {duration(c.reviewHigh)}, disputed every{" "}
+            {duration(c.reviewDisputed)}, routine every{" "}
+            {duration(c.reviewRoutine)}. High priority takes precedence.
+          </small>
+        </div>
+        <Help topic="schedule" label="How scheduling works" />
+      </div>
       {toggle("reviewAlerts", "Notify when reviewed ban evidence changes")}
       <small>
         Uses your notification channels and quiet hours. Messages omit
@@ -122,12 +148,31 @@ export function Schedule({ state }) {
               : "Off"}
         </b>
         <small>
-          {s.used} / {state.config.reviewDaily} addresses in 24h · {s.ready}{" "}
-          checks due of {s.total} ·{" "}
+          {s.used} of {state.config.reviewDaily} addresses reviewed
+          automatically in the past 24 hours
+        </small>
+        <small>
+          {s.total > 0 && (
+            <>
+              {s.ready} of {s.total} provider checks due now ·{" "}
+            </>
+          )}
           {s.next
             ? "Next eligible " + date(Math.max(state.now, s.next))
             : "No checks pending"}
         </small>
+        {s.enabled.length > 0 && (
+          <small>
+            {s.total === 0
+              ? "No eligible checks. Review public bans and check provider limits."
+              : s.ready
+                ? "Checks are queued. Each provider’s limits still apply."
+                : "Nothing is due yet. Recent checks count toward the schedule."}{" "}
+            Manual checks use provider quotas and leave the automatic address
+            budget unchanged.
+          </small>
+        )}
+        <Help topic="schedule" label="Explain review timing" />
         {!!s.last.length && (
           <small>
             Latest outcomes ·{" "}
@@ -342,7 +387,36 @@ function Radar({ profile: p }) {
   );
 }
 
-export function Signals({ profile: p, compact = false }) {
+function Coverage({ state, threat }) {
+  const files =
+    state?.feedHealth?.files?.filter((f) => f.feed === "Commercial") || [];
+  if (!files.length || !threat?.complete) return null;
+  const current = files.filter((f) => f.usable && !f.stale);
+  const matches = threat.hits.filter(
+    (h) => h.feed === "Commercial" && !h.stale,
+  );
+  return (
+    <div className="caseCoverage">
+      <div>
+        <b>
+          Commercial VPN lists · {current.length}/{files.length} current
+        </b>
+        <small>
+          {!current.length
+            ? "Waiting for up-to-date files."
+            : matches.length
+              ? "Listed by " +
+                matches.map((h) => h.operator).join(", ") +
+                ". Server membership alone cannot prove exit use."
+              : "No match in current files. These lists cover only some VPN servers."}
+        </small>
+      </div>
+      <Help topic="feeds" label="About local lists" />
+    </div>
+  );
+}
+
+export function Signals({ profile: p, compact = false, state, threat }) {
   if (!p) return null;
   return (
     <div className="evSignals" data-alert={p.disputed}>
@@ -352,7 +426,20 @@ export function Signals({ profile: p, compact = false }) {
             <Radio size={15} /> VPN ASSESSMENT
           </small>
           <h3>{p.label}</h3>
-          <p>{p.reason}</p>
+          <p>
+            {p.disputed
+              ? p.rows
+                  .filter((r) => r.vote === 1 && !r.stale)
+                  .map((r) => r.name)
+                  .join(", ") +
+                " flagged a VPN. " +
+                p.rows
+                  .filter((r) => r.vote === -1 && !r.stale)
+                  .map((r) => r.name)
+                  .join(", ") +
+                " returned a negative. The connection remains unverified."
+              : p.reason}
+          </p>
           <small>
             {p.positive} positive · {p.negative} negative · {p.families}{" "}
             supporting evidence {p.families === 1 ? "type" : "types"}
@@ -360,6 +447,18 @@ export function Signals({ profile: p, compact = false }) {
         </div>
         {!compact && <Radar profile={p} />}
       </div>
+      {!compact && (
+        <div className="caseCoverage">
+          <div>
+            <b>How to read the radar</b>
+            <small>
+              The centre counts current positive signals. Grey dots represent
+              neutral or stale results.
+            </small>
+          </div>
+          <Help topic="vpn" label="Explain VPN results" />
+        </div>
+      )}
       {!compact &&
         p.rows.map((r) => (
           <div className="evRow" key={r.name}>
@@ -374,16 +473,24 @@ export function Signals({ profile: p, compact = false }) {
             </div>
             <div>
               {r.detail}
+              {r.detail === "No range match" && (
+                <small>Outside this list · no vote</small>
+              )}
+              {r.detail === "Explicit negative" && (
+                <small>Provider explicitly reported no VPN</small>
+              )}
               {r.seen && <small>Last seen {date(r.seen)}</small>}
               {(r.from || r.until) && (
                 <small>
-                  General detection · {date(r.from)} – {date(r.until)}
+                  General detection · {date(r.from)} – {date(r.until)}. These
+                  dates can include other services.
                 </small>
               )}
               {r.services && <small>Operator services · {r.services}</small>}
             </div>
           </div>
         ))}
+      {!compact && <Coverage state={state} threat={threat} />}
     </div>
   );
 }
@@ -391,6 +498,8 @@ export function Signals({ profile: p, compact = false }) {
 export function ToolSignals({ r, state }) {
   return (
     <Signals
+      state={state}
+      threat={r.threat}
       profile={vpnProfile(
         r.observations,
         r.threat,
@@ -444,6 +553,11 @@ function Checks({ series, banned, history, eventTime }) {
     <div className="evChecks">
       <div>
         <History size={16} /> Evidence replay · {index + 1}/{list.length}
+        <Help
+          topic="replay"
+          label="How replay works"
+          first="Evidence checkpoint"
+        />
         {list.length > 1 && (
           <button
             className="btn"
@@ -526,7 +640,8 @@ function Links({ state, ip, select }) {
   return (
     <section className="evLinks">
       <h3>
-        <Network size={17} /> Network relationships
+        <Network size={17} /> Network relationships{" "}
+        <Help topic="network" label="Explain connections" />
       </h3>
       <small>
         Shared attributes can link unrelated people. Select a branch to explore.
@@ -590,7 +705,13 @@ export function CaseEvidence({ state, ip, rows, facts, ban, series, select }) {
             : ""}
         </span>
       </div>
-      <Signals profile={p} />
+      <Signals profile={p} state={state} threat={state.threats?.[ip]} />
+      {abuse != null && (
+        <small>
+          AbuseIPDB measures reported abuse of an address. It cannot identify
+          who made this login attempt.
+        </small>
+      )}
       {(note || changes.length > 0 || active.length > 0) && (
         <section className="evBrief">
           <b>Investigation summary</b>
@@ -608,6 +729,9 @@ export function CaseEvidence({ state, ip, rows, facts, ban, series, select }) {
       {p?.next && (
         <small>
           Next eligible review · {date(Math.max(state.now, p.next))} · {p.tier}
+          {p.tier === "High" &&
+            p.disputed &&
+            " · High risk takes priority over the VPN dispute."}
         </small>
       )}
       <Checks

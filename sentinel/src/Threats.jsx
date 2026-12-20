@@ -1,3 +1,4 @@
+import { Help } from "./Help";
 import React, { useContext } from "react";
 import { feedCatalog, threatSummary, networkEvidence } from "../shared.mjs";
 import { Database, RadioTower, RefreshCw } from "lucide-react";
@@ -44,7 +45,9 @@ const credentials = [
 export function FeedSettings({ config: c, change, demo }) {
   return (
     <>
-      <h3>Local threat feeds</h3>
+      <h3>
+        Local threat feeds <Help topic="feeds" label="What the lists mean" />
+      </h3>
       <p>
         Download shared files in either investigation mode. Matching runs on
         this device. The hosts see your download request and never receive the

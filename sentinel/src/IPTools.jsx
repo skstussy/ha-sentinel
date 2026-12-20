@@ -1,3 +1,4 @@
+import { Help } from "./Help";
 import { ToolSignals } from "./Evidence";
 import React, { useState, useEffect, useRef } from "react";
 import {
@@ -729,8 +730,17 @@ export function IPTools({ initial, masked, state, api, go, action, download }) {
           {active
             ? "New public failures are checked automatically with enabled providers."
             : "Local evidence and cached results only."}{" "}
-          Manual checks create no login events, alerts or blocks.
+          Manual checks create no login events, alerts or blocks. Start with
+          local tools to read saved results without sending the address.
         </p>
+        <div>
+          <Help
+            topic="schedule"
+            first="Passive vs Active OSINT"
+            label="Which checks share an address?"
+          />
+        </div>
+
         {state.recoverable && (
           <div className="stack2">
             <small>

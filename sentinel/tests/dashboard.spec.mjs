@@ -1224,6 +1224,12 @@ test("keyless feed settings, manual cooldown, offline investigation and mobile h
     await expect(run).toBeDisabled();
     await p.getByTitle("Refresh data").click();
     await expect(p.locator(".feedBoard")).toContainText("MISP Censys · Ready");
+    await expect(p.locator(".cacheStrip")).toContainText("No results yet");
+    await p.getByRole("button", { name: "Cache and quota guide" }).click();
+    await expect(p.locator(".guideDialog[open] details[open]")).toContainText(
+      "Cached, fresh and outbound",
+    );
+    await p.keyboard.press("Escape");
     await p.setViewportSize({ width: 360, height: 760 });
     expect(
       await p
@@ -1335,7 +1341,19 @@ test("VPN disputes, evidence playback, related sources, reduced motion and priva
         for (const [name, evidence] of Object.entries(signals))
           b.review[name] = { evidence, checked: evidence.at, status: "Cached" };
     },
-    { profiles, updates },
+    {
+      profiles,
+      updates,
+      feedHealth: {
+        files: [
+          { feed: "Commercial", usable: true, stale: false },
+          { feed: "Commercial", usable: true, stale: true },
+        ],
+      },
+      threats: {
+        "192.0.2.1": { complete: 2, coverage: 2, hits: [], changes: [] },
+      },
+    },
   );
   await p.locator(".evChanges summary").click();
   await expect(p.locator(".evChanges")).toContainText("Detected → Negative");
@@ -1346,6 +1364,14 @@ test("VPN disputes, evidence playback, related sources, reduced motion and priva
   await expect(p.locator(".caseList button")).toHaveCount(4);
   await expect(p.locator(".evHero")).toContainText("VPN disputed");
   await expect(p.locator(".evSignals")).toContainText("No range match");
+  await expect(p.locator(".evSignals")).toContainText("1/2 current");
+  await expect(p.locator(".evSignals")).toContainText("ipapi.is flagged a VPN");
+  await p.getByRole("button", { name: "Explain VPN results" }).click();
+  const guide = p.getByRole("dialog", { name: "Investigation guide" });
+  await expect(guide).toContainText("At least one current source");
+  await expect(guide).not.toContainText("192.0.2.");
+  await p.keyboard.press("Escape");
+  await expect(guide).toHaveCount(0);
   await expect(p.locator(".evGuide")).toContainText("Ownership unconfirmed");
   expect((await p.locator(".evRadar").boundingBox()).height).toBeGreaterThan(
     110,
@@ -1371,4 +1397,37 @@ test("VPN disputes, evidence playback, related sources, reduced motion and priva
   await p.setViewportSize({ width: 1440, height: 960 });
   await p.getByTitle("Screenshot privacy").click();
   await expect(p.locator(".evCase")).toHaveCount(0);
+});
+test("page help offers searchable explanations without losing settings or exposing data", async ({
+  page: p,
+}) => {
+  await p.getByRole("button", { name: "Help for Overview" }).click();
+  const guide = p.getByRole("dialog");
+  await expect(guide).toContainText("Start with the event");
+  expect((await guide.boundingBox()).width).toBeGreaterThan(540);
+  const search = guide.getByRole("searchbox");
+  await search.fill("ASN");
+  await expect(guide).toContainText("autonomous system");
+  await search.fill("negative");
+  await expect(guide).toContainText("X4BNet");
+  await search.fill("no_such_term");
+  await expect(guide).toContainText("No matching explanation");
+  await guide.getByRole("button", { name: "Lists & cache" }).click();
+  await expect(search).toHaveValue("");
+  await expect(guide).toContainText("Separate local checks");
+  await p.setViewportSize({ width: 360, height: 740 });
+  await expect(guide.getByRole("button", { name: "Close help" })).toBeVisible();
+  expect(
+    await guide.evaluate((e) => e.scrollWidth - e.clientWidth),
+  ).toBeLessThanOrEqual(1);
+  await p.keyboard.press("Escape");
+  await expect(
+    p.getByRole("button", { name: "Help for Overview" }),
+  ).toBeFocused();
+  await p.setViewportSize({ width: 1440, height: 960 });
+  await p.getByTitle("Settings", { exact: true }).click();
+  await p.getByRole("button", { name: "How scheduling works" }).click();
+  await expect(guide).toContainText("Active with nothing due");
+  await guide.getByRole("button", { name: "Close help" }).click();
+  await expect(p.getByText("Save changes", { exact: true })).toBeVisible();
 });
