@@ -13,15 +13,79 @@ import {
   ScanLine,
   ChevronDown,
 } from "lucide-react";
-import { countryConflict, day, colors, severity, levels } from "../shared.mjs";
+import {
+  countryConflict,
+  networkEvidence,
+  networkTags,
+  signalLabels,
+  day,
+  colors,
+  severity,
+  levels,
+} from "../shared.mjs";
 const flags = import.meta.glob("../node_modules/flag-icons/flags/4x3/*.svg", {
   eager: true,
   query: "?url",
   import: "default",
 });
-export function GeoConflict({ record, detail, context }) {
+
+function NetworkDetails({ rows }) {
+  const unknown = ["vpn", "proxy"]
+    .filter((k) => !rows.some((r) => r[k] != null))
+    .map((k) => signalLabels[k]);
+  return (
+    <div className="networkDetails">
+      {rows.map((row) => (
+        <div key={row.provider} className="networkRow">
+          <strong>{row.provider}</strong>
+          <span>
+            {row.networkType}
+            {Object.entries(signalLabels).map(([key, label]) => {
+              if (
+                row[key] == null ||
+                (key === "hosting" &&
+                  row.hosting &&
+                  /hosting/i.test(row.networkType))
+              )
+                return null;
+              return (
+                <span
+                  key={key}
+                  className="networkSignal"
+                  data-reported={row[key]}
+                >
+                  {label} · {row[key] ? "Reported" : "No signal"}
+                </span>
+              );
+            })}
+          </span>
+        </div>
+      ))}
+      {unknown.length > 0 && (
+        <small>{unknown.join(" and ")} · Unknown in saved evidence</small>
+      )}
+    </div>
+  );
+}
+
+export function SourceEvidence({ record, detail, context }) {
   const sources = countryConflict(record);
-  if (!sources) return null;
+  const rows = networkEvidence(record);
+  const reported = networkTags(rows);
+  const tags =
+    reported.length > 0 ? (
+      <span className="networkSummary">{reported.join(" · ")}</span>
+    ) : null;
+  if (!sources) {
+    if (!detail) return tags;
+    if (!rows.length) return null;
+    return (
+      <div className="networkNotice">
+        <strong>{context || "Network evidence"}</strong>
+        <NetworkDetails rows={rows} />
+      </div>
+    );
+  }
   const explanation = sources
     .map((s) => s.provider + " · " + s.country + " (" + s.code + ")")
     .join(" / ");
@@ -31,14 +95,21 @@ export function GeoConflict({ record, detail, context }) {
       Country conflict
     </span>
   );
-  if (!detail) return badge;
+  if (!detail)
+    return (
+      <>
+        {badge}
+        {tags}
+      </>
+    );
   return (
     <div className="geoNotice">
       {badge} {context && <strong>{context}</strong>}
       <div>{explanation}</div>
+      <NetworkDetails rows={rows} />
       <small>
-        Providers estimate network locations. This difference alone cannot
-        identify a device or establish risk.
+        Country differences and hosting alone cannot confirm VPN use or identify
+        a device.
       </small>
     </div>
   );

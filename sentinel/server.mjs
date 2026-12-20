@@ -1,3 +1,4 @@
+import { ipTools } from "./iptools.mjs";
 import { providerNames } from "./shared.mjs";
 import { saveBackup } from "./vault.mjs";
 import express from "express";
@@ -69,6 +70,7 @@ export async function makeApp(env = process.env, args = process.argv) {
   const live = demo
     ? null
     : await (await import("./home.mjs")).connect(store, health, env, opts);
+  const tools = live?.tools || ipTools(store);
   const sessions = new Map(),
     attempts = new Map();
   const password = opts.backup_key || env.BACKUP_KEY;
@@ -210,6 +212,11 @@ export async function makeApp(env = process.env, args = process.argv) {
     req.actor ??= demo ? "demo" : "admin";
     next();
   });
+  app.get("/api/tools", (_req, res) => res.json(tools.list()));
+  app.post("/api/tools", async (req, res) => {
+    const result = await tools.run(req.body);
+    res.status(result.error ? 400 : 200).json(result);
+  });
   app.post("/api/logout", (req, res) => {
     if (!req.sessionId) return res.sendStatus(403);
     sessions.delete(req.sessionId);
@@ -296,12 +303,10 @@ export async function makeApp(env = process.env, args = process.argv) {
         req.body.confirmed !== true ||
         !(await live.testNotification())
       )
-        return res
-          .status(400)
-          .json({
-            error:
-              "Check saved notification targets or wait one minute before retrying.",
-          });
+        return res.status(400).json({
+          error:
+            "Check saved notification targets or wait one minute before retrying.",
+        });
       store.audit(req.actor, "Notification test");
       return res.json({ ok: true });
     }
@@ -320,6 +325,13 @@ export async function makeApp(env = process.env, args = process.argv) {
         return res
           .status(400)
           .json({ error: "Enable and save this provider first." });
+      if (
+        !["GeoLite2", "MaxMind"].includes(provider) &&
+        store.config.osintMode !== "active"
+      )
+        return res
+          .status(400)
+          .json({ error: "External tests require Active OSINT." });
       const result = await live.testProvider(provider);
       return res.json(result);
     }

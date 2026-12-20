@@ -15,7 +15,7 @@ const testHints = {
   GeoLite2: "Local City and ASN files",
   MaxMind: "Checks access without downloading files",
   Tor: "Exit list · 1-hour cache",
-  RDAP: "Registry lookup · up to 2 requests · 24-hour cache",
+  RDAP: "Registry lookup · up to 2 requests · shared cache",
 };
 
 export function ProviderRow({
@@ -25,6 +25,7 @@ export function ProviderRow({
   demo,
   dirty,
   paused,
+  passive,
   health,
   action,
 }) {
@@ -36,17 +37,19 @@ export function ProviderRow({
     : !enabled;
   const reason = demo
     ? "Unavailable in demo mode"
-    : dirty
-      ? "Save changes before testing"
-      : inactive
-        ? updater
-          ? "Requires configured daily updates"
-          : "Enable and save to test"
-        : paused
-          ? "Paused in Request limits"
-          : health[name] === "No key"
-            ? "Add a key and restart Sentinel"
-            : "";
+    : passive && !["MaxMind", "GeoLite2"].includes(name)
+      ? "Requires Active OSINT"
+      : dirty
+        ? "Save changes before testing"
+        : inactive
+          ? updater
+            ? "Requires configured daily updates"
+            : "Enable and save to test"
+          : paused
+            ? "Paused in Request limits"
+            : health[name] === "No key"
+              ? "Add a key and restart Sentinel"
+              : "";
   async function run() {
     setBusy(true);
     setResult(null);
@@ -82,7 +85,7 @@ export function ProviderRow({
             {name}
           </label>
         )}
-        <small>{testHints[name] ?? "24-hour cache"}</small>
+        <small>{testHints[name] ?? "Shared cache"}</small>
       </div>
       <button
         type="button"
@@ -116,7 +119,7 @@ export function ProviderRow({
   );
 }
 
-export function RateSettings({ limits, usage, change, demo }) {
+export function RateSettings({ hours, limits, usage, change, demo }) {
   const periods = {
     minute: "Minute",
     day: "24 hours",
@@ -134,6 +137,20 @@ export function RateSettings({ limits, usage, change, demo }) {
       <p>
         GeoLite2 lookups are offline. MaxMind covers update checks and
         downloads. Saved changes apply to new requests and keep existing usage.
+      </p>
+      <label>
+        Provider cache lifetime (hours){" "}
+        <input
+          type="number"
+          min="1"
+          max="24"
+          value={hours}
+          onChange={(e) => change("cacheHours", Number(e.target.value))}
+        />
+      </label>
+      <p>
+        Saved on this installation across restarts. Tor expires after one hour.
+        Local GeoLite2 reads use the installed database.
       </p>
       {Object.entries(quotaCaps).map(([name, caps]) => {
         const info = usage?.[name],
@@ -361,7 +378,8 @@ export function Diagnostics({ event, config, action, demo }) {
               ? "Uses " +
                 enabled.join(", ") +
                 ". Recent results may be cached. " +
-                (enabled.some((name) => !["GeoLite2", "Tor"].includes(name))
+                (config.osintMode === "active" &&
+                enabled.some((name) => !["GeoLite2", "Tor"].includes(name))
                   ? "External providers can receive this IP."
                   : "The IP stays local.")
               : "No providers enabled. Choose GeoLite2 in Settings for an offline lookup."}

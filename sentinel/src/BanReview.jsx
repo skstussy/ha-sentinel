@@ -1,4 +1,4 @@
-import { GeoConflict } from "./ui";
+import { SourceEvidence } from "./ui";
 import React, { useState } from "react";
 import { ScanSearch } from "lucide-react";
 import { Mask } from "./Customize";
@@ -122,7 +122,9 @@ export function BanReview({
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState(initialIp || "");
   if (!bans?.items.length) return null;
-  const enabled = config.providers;
+  const enabled = config.providers.filter(
+    (p) => p === "GeoLite2" || config.osintMode === "active",
+  );
   const selected = enabled.filter(
     (name) => name === "GeoLite2" || remote.includes(name),
   );
@@ -239,7 +241,7 @@ export function BanReview({
           <summary>
             <Mask>{ip}</Mask> · Banned{" "}
             {banned == null ? "at an unknown time" : date(banned)}{" "}
-            {!masked && <GeoConflict record={{ review }} />}
+            {!masked && <SourceEvidence record={{ review }} />}
             <small>
               {!eligible
                 ? "Local or reserved · skipped"
@@ -252,7 +254,7 @@ export function BanReview({
           </summary>
           {review && !masked && (
             <>
-              <GeoConflict detail record={{ review }} />
+              <SourceEvidence detail record={{ review }} />
               <Evidence review={review} />
               <button className="btn" onClick={() => go(4, { sourceIp: ip })}>
                 Compare device activity

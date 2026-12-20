@@ -1,3 +1,4 @@
+import { assessment, ipTools } from "./iptools.mjs";
 import { worse } from "./centre.mjs";
 import { quiet, due, snapshot } from "./operations.mjs";
 import { addressKind, parseLog } from "./security.mjs";
@@ -26,8 +27,15 @@ export async function connect(store, health, env, opts) {
     geo,
     undefined,
     budget,
+    store,
   );
   const reviews = banReviews(store, intel, budget);
+  const tools = ipTools(
+    store,
+    intel,
+    () => reviews.state().items,
+    budget.usage,
+  );
   let ws,
     retry,
     stopped = false,
@@ -197,9 +205,25 @@ export async function connect(store, health, env, opts) {
       alert(e);
       return;
     }
-    intel(e.ip, store.config.providers)
+    intel(
+      e.ip,
+      store.config.providers,
+      false,
+      store.config.osintMode === "passive",
+    )
       .then((details) => {
-        if (!stopped) alert(store.enrich(e, details));
+        if (stopped) return;
+        if (details.providers?.length) {
+          const count = store.db
+            .prepare("SELECT count(*) n FROM monitor_events WHERE ip=?")
+            .get(e.ip).n;
+          details.assessment = assessment(
+            details.observations,
+            count,
+            store.hub.match({ ...e, ...details }),
+          );
+        }
+        alert(store.enrich(e, details));
       })
       .catch(() => {
         if (!stopped) {
@@ -427,6 +451,7 @@ export async function connect(store, health, env, opts) {
           "Temporary block expired.",
         );
     },
+    tools,
     reviews,
     usage: budget.usage,
     // Deliberately bypass event ingestion, enrichment writes and alert routing.
@@ -459,7 +484,12 @@ export async function connect(store, health, env, opts) {
         !store.config.providers.length
       )
         return false;
-      const details = await intel(event.ip, store.config.providers);
+      const details = await intel(
+        event.ip,
+        store.config.providers,
+        false,
+        store.config.osintMode === "passive",
+      );
       if (stopped || !store.event(id)) return false;
       if (details.diagnostics) store.enrich(event, details);
       return true;
@@ -467,7 +497,12 @@ export async function connect(store, health, env, opts) {
     async refresh(address) {
       const e = store.source(address)[0];
       if (!e) return false;
-      const details = await intel(address, store.config.providers, true);
+      const details = await intel(
+        address,
+        store.config.providers,
+        true,
+        store.config.osintMode === "passive",
+      );
       if (stopped || !details.diagnostics) return false;
       store.enrich(e, details);
       if (!details.providers.length) return false;
@@ -479,6 +514,7 @@ export async function connect(store, health, env, opts) {
     stop() {
       stopped = true;
       store.observeVerdicts(null);
+      tools.stop();
       reviews.cancel();
       geo.stop();
       clearInterval(interval);

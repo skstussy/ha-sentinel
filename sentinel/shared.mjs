@@ -70,6 +70,47 @@ export function countryConflict(record) {
   if (sources.some((s) => s.code !== sources[0].code)) return sources;
 }
 
+// Preserve only the fields needed for network labels in a replay snapshot.
+// Missing privacy fields are unknown, even on a hosting network.
+export function networkEvidence(record) {
+  if (record?.networkEvidence) return record.networkEvidence;
+  if (!record?.review && !record?.observations) return [];
+  const rows = [];
+  for (const provider of providerNames) {
+    const data = record.review
+      ? record.review[provider]?.evidence
+      : record.observations[provider];
+    if (!data) continue;
+    const fields = {};
+    if (typeof data.networkType === "string" && data.networkType.trim())
+      fields.networkType = data.networkType.trim();
+    for (const key of ["vpn", "proxy", "tor", "residential"])
+      if (typeof data[key] === "boolean") fields[key] = data[key];
+    if (fields.networkType === "Residential ISP") fields.residential = true;
+    if (typeof data.cloud === "boolean") fields.hosting = data.cloud;
+    else if (
+      data.hosting === true ||
+      (typeof data.hosting === "string" && data.hosting.trim()) ||
+      fields.networkType === "Data Center/Web Hosting/Transit"
+    )
+      fields.hosting = true;
+    if (Object.keys(fields).length) rows.push({ provider, ...fields });
+  }
+  return rows;
+}
+
+export const signalLabels = {
+  vpn: "VPN",
+  proxy: "Proxy",
+  hosting: "Hosting",
+  tor: "Tor exit",
+  residential: "Residential ISP",
+};
+export function networkTags(rows) {
+  return Object.entries(signalLabels)
+    .filter(([key]) => rows.some((r) => r[key] === true))
+    .map(([, label]) => label);
+}
 // A ban is a separate observation. Never infer an attempt or use the lookup date as its time.
 export function replayHistory(events, items = []) {
   const countries = new Intl.DisplayNames("en", { type: "region" });
@@ -94,6 +135,7 @@ export function replayHistory(events, items = []) {
     rows.push({
       id: "ban-" + ip,
       countryConflict: countryConflict({ review }),
+      networkEvidence: networkEvidence({ review }),
       ban: true,
       ip,
       time: banned,
@@ -234,6 +276,8 @@ export const defaults = {
   lat: 51,
   lon: 5,
   retention: 90,
+  osintMode: "passive",
+  cacheHours: 24,
   providers: [],
   notify: false,
   mobile: "",

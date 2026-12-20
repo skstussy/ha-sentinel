@@ -106,8 +106,10 @@ export function banReviews(store, intel, budget) {
       }
     }
     const entry = batch.queue[0];
-    const selected = entry.pending.filter((p) =>
-      store.config.providers.includes(p),
+    const selected = entry.pending.filter(
+      (p) =>
+        store.config.providers.includes(p) &&
+        (p === "GeoLite2" || store.config.osintMode === "active"),
     );
     const result = await intel(entry.ip, selected);
     if (batch !== job) return;
@@ -157,7 +159,9 @@ export function banReviews(store, intel, budget) {
       providers.length > providerNames.length ||
       providers.some(
         (p) =>
-          !providerNames.includes(p) || !store.config.providers.includes(p),
+          !providerNames.includes(p) ||
+          !store.config.providers.includes(p) ||
+          (p !== "GeoLite2" && store.config.osintMode !== "active"),
       )
     )
       return "Choose saved providers first.";

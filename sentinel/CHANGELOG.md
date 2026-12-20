@@ -1,3 +1,12 @@
+# 2.0.2
+
+- Open **IP Tools** for IPv4 and IPv6 classification, ASN and subnet relationships, saved provider evidence, HA log correlation, device labels, reputation timelines and a redacted JSON report.
+- Choose **Passive** for local evidence or **Active OSINT** for automatic provider checks on new public events. New installations start in Passive. Existing remote provider selections retain automatic checks. Neither mode probes source hosts.
+- Queue and cancel confirmed manual checks without creating incidents. Daily and weekly watches, tests and lookups share provider budgets and cooldowns. The cache survives restarts and supports a configurable 1–24 hour lifetime. Tor uses one hour.
+- Review VPN, proxy, hosting and Tor signals alongside country conflicts. Filter historical replay by network signal. Missing verdicts remain unknown.
+
+Back up Sentinel before updating. Update the app under **Settings → Apps**, update the companion in HACS and restart Home Assistant. Review **Settings → Intelligence providers** and verify both versions in **System Health**. No new permissions are required.
+
 # 2.0.1
 
 - Fixed empty reputation timelines for previously investigated bans. Case files combine saved reviews, retained events, original case evidence and stored checks. A cached result counts once per provider and observation time, including zero scores.

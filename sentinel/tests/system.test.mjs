@@ -328,12 +328,18 @@ test("provider tests are authenticated, isolated and share real quota and cache 
       return result.status;
     };
     assert.equal((await run("AbuseIPDB")).status, 401);
+    assert.equal(
+      (await post({ ip: providerTestIP }, "/api/tools")).status,
+      401,
+    );
+    assert.equal((await localFetch(base + "/api/tools")).status, 401);
     const login = await post({ password: env.ADMIN_PASSWORD }, "/api/login");
     cookie = login.headers.get("set-cookie").split(";")[0];
     for (const name of ["AbuseIPDB", "unknown", "constructor", null, ["Tor"]])
       assert.equal((await run(name)).status, 400);
     assert.equal(await check("MaxMind"), "Updates disabled");
     const config = structuredClone(backend.store.config);
+    config.osintMode = "active";
     config.providers = providerNames;
     config.quotas.AbuseIPDB.minute = 1;
     config.quotas.IPinfo.day = 0;
@@ -440,7 +446,7 @@ test("HA WebSocket handshake, reconnect, warnings, native bans, six sensors and 
         send({
           id: m.id,
           type: "event",
-          event: { event_type: m.event_type, data: { version: "2.0.1" } },
+          event: { event_type: m.event_type, data: { version: "2.0.2" } },
         });
       }
       if (m.event_type === "system_log_event") {
@@ -486,7 +492,7 @@ test("HA WebSocket handshake, reconnect, warnings, native bans, six sensors and 
     const response = await listenForTest();
     const updated = await response.json();
     assert.equal(updated.policy[0].status, "native");
-    assert.equal(updated.health.companionVersion, "2.0.1");
+    assert.equal(updated.health.companionVersion, "2.0.2");
     assert.ok(updated.health.companionSeen > 0);
     for (const peer of socket.clients) peer.close();
     for (let i = 0; i < 180 && backend.store.source(source).length < 4; i++)

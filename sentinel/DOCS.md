@@ -84,6 +84,28 @@ In live mode the updater checks both editions at startup, daily and on **Check d
 
 Check build dates and failures under **Settings → Offline location and network**. If you replace a manual file, press **Check databases** to reload it. Enable **GeoLite2** separately and save. Turning off automatic downloads stops future checks against MaxMind. Maintain or remove old files according to the [GeoLite terms](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data/).
 
+## IP Tools
+
+1. Open **IP Tools** from the sidebar or a source inspection. Enter one IPv4 or IPv6 address. **Run local tools** reads the installed GeoLite2 files if enabled, saved observations and the request cache. **Re-evaluate locally** repeats this without sending the IP to a provider.
+2. Review the latest available observation from each provider. Check its origin, observation time and cache expiry. Providers may have collected their evidence at different times. Confidence describes provider agreement. A hosting label cannot establish VPN use.
+3. Check device labels, retained failures, forwarded HA logs, client families and the 15 minutes either side of a recorded ban. Sentinel sees only forwarded failures. Related IPs share an ASN, IPv4 /24 or IPv6 /48 with this address. Up to 50 matches are shown from current ban reviews and the latest 25,000 failures. This does not establish common ownership.
+4. **Redacted report** downloads JSON containing counts, provider agreement, network flags and up to 50 recent verdicts. The report excludes IPs, times, countries, coordinates, ASNs, hostnames and labels. Check before sharing. Screenshot privacy hides IP Tools.
+5. For a retained public source, expand **Watch this IP and schedule rechecks** to confirm a daily or weekly watch. A standalone manual lookup creates no login event, case or block.
+
+### Passive and Active OSINT
+
+Select the investigation mode under **Settings → Intelligence providers**. A fresh install starts in **Passive**. Upgrades with existing remote providers keep automatic lookups enabled through **Active OSINT**. Selecting Passive stops new external IP requests and suspends scheduled checks. Local files and saved evidence remain available. Database downloads, backups and HA notifications have separate controls.
+
+**Active OSINT** checks new public failure sources automatically through enabled services. It also enables confirmed external manual checks, external provider tests, ban imports and scheduled rechecks. RDAP and reverse DNS can disclose the public IP to a registry or resolver. Tor uses a shared list. Neither mode connects to the source host for probing or tracing.
+
+For a manual external check, choose enabled services for one public IP and confirm **Queue selected checks**. The server processes one manual job at a time, allows up to 24 outstanding jobs and rejects duplicate active targets. Leaving the page keeps work running. **Stop remaining checks** prevents later checks. An in-flight request may finish and consume quota. Recent jobs remain visible for up to ten minutes, subject to a 64-job limit. Restarting clears the queue. Manual checks respect cooldowns and never retry automatically.
+
+### Persistent provider cache
+
+SQLite stores up to 8,000 provider and address pairs including selected fields and times. The cache excludes credentials and raw responses. Successful lookups survive restarts for 24 hours by default. Choose 1–24 hours under **Settings → Request limits**. Tor results expire after one hour. Expired results stop being used immediately and are pruned periodically. Earlier memory-only entries cannot be recovered. Saved event and ban evidence follows its own retention policy.
+
+Manual IP Tools checks update provider usage and the cache without changing incidents, policies or alerts. All lookup paths share rolling budgets and upstream cooldowns. Reserve headroom for other applications using the same account.
+
 ## Investigations and simulations
 
 **Investigate IP** uses the selected retained event. Only public addresses are eligible. Local GeoLite2 has priority for location and ASN. Other enabled providers can fill gaps. The action reuses cached results and never attempts to connect to the source. **Refresh latest source intelligence** requests a fresh check for the newest event from that address. Providers can charge for requests.
@@ -109,13 +131,13 @@ External lookups are off by default. In Settings enable only providers whose dis
 | RDAP | Uses IANA bootstrap data and HTTPS registry queries for network registration names. |
 | Reverse DNS | Asks the system-configured DNS resolver for the address's PTR record. |
 
-Only public unicast addresses qualify for lookups. Remote queries disclose the address to the selected service except for the bulk Tor list. No active remote probing or application telemetry is used. Remote results use a bounded memory cache for 24 hours or one hour for Tor. Local GeoLite2 searches use the active files. Disabling a provider stops new lookups and keeps retained evidence. Location describes an approximate network origin. A provider tag does not prove identity or wrongdoing.
+Only public unicast addresses qualify for lookups. Remote queries disclose the address to the selected service except for the bulk Tor list. No active remote probing or application telemetry is used. Remote results use the [persistent provider cache](#persistent-provider-cache). Local GeoLite2 searches use the active files. Disabling a provider stops new lookups and keeps retained evidence. Location describes an approximate network origin. A provider tag does not prove identity or wrongdoing.
 
 ## Review and remove bans
 
 **First import.** In live mode, choose **Review existing bans** on Overview or open **Blocklist**. The app reads the current Home Assistant ban file about every 45 seconds. It accepts only valid IPs. The optional banned_at value records the time Home Assistant banned that address, in UTC unless an offset is specified. Sentinel shows local time and leaves absent or invalid dates unknown. The file cannot reconstruct individual failures, users, counts or successful logins.
 
-1. Enable providers under Settings and save. **GeoLite2** works offline. Select any additional services for this import explicitly. They receive public IPs, except Tor which downloads a list. Private and reserved entries are skipped.
+1. Enable providers under Settings and save. Choose Active OSINT for external services. **GeoLite2** works offline. Select any additional services for this import explicitly. They receive public IPs, except Tor which downloads a list. Private and reserved entries are skipped.
 2. Choose **Import and investigate**. Expand a row to see the latest available evidence, provider status and observation time. Current ownership and reputation can differ from conditions at the time of the ban. Results are stored separately, subject to the configured retention period, and shown only for matching entries in the current file. Repeating a check updates the same record.
 3. Use **Stop investigation** to stop new work. An in-flight request can finish and count against its quota. The queue waits for exhausted provider budgets. If the ban list changes or the app restarts, start a new investigation to finish outstanding checks. Entries with missing keys or paused providers can be checked again after updating Settings. Imports create no login events or abuse reports. A changed, previously recorded verdict can trigger an optional reputation notification.
 
@@ -154,6 +176,8 @@ Open **IP Intelligence**, choose a source, or select **Compare device activity**
 **Reputation history.** Open **Investigation Centre**, choose a source and expand **Reputation timeline**. The timeline and **IP Intelligence** use saved checks from the history table, retained attempts and the current ban review. The case timeline also includes any original evidence preserved in that case. Older imports work without a new investigation. A timestamp represents a provider observation or, for older records missing an observation time, the recorded check time. A ban date never substitutes for a check time. A location lookup alone adds no reputation verdict.
 
 **Stored checks.** New checks preserve numeric and boolean verdicts from AbuseIPDB, VirusTotal, GreyNoise and Tor in the local database. The history request returns up to 500 recent stored checks per IP and the view also includes observations still attached to retained events and the current review. Cache hits with the same provider timestamp count once. History follows configured retention. Previously overwritten checks cannot be recovered. Provider tests and opening this view do not create new history.
+
+**Network evidence.** Open a source in Command Center, Investigation Centre, IP Intelligence, Blocklist or historical replay to see the network type and any VPN, proxy, hosting or Tor exit findings stored for that record. Each provider has its own row. **Reported** means the provider flagged the address. **No signal** means it returned an explicit negative. **Unknown in saved evidence** means there was no usable verdict. The findings describe a public address at lookup time. A data center classification or country disagreement cannot establish that someone used a VPN. Viewing these labels makes no provider requests.
 
 **Country conflict.** Select **Country conflicts** in **Investigation Centre** to show sources with conflicting country codes in the current review or latest loaded failure. Open a source to compare provider names, countries and codes. The filter keeps your current case open so you can finish a note. **Attack Map → Historical replay → Explore & compare → Country evidence** filters individual records. **No known conflict** includes records with too little evidence to compare.
 
@@ -194,6 +218,8 @@ A numbered marker counts distinct IPs within a cluster. Repeated attempts from o
 
 ## Test a provider
 
+Choose Active OSINT for external provider tests.
+
 1. In live mode, configure any required key in **Settings → Apps → HA Sentinel → Configuration** and restart the app. For example, create a key on the [AbuseIPDB API keys page](https://www.abuseipdb.com/account/api/keys) and enter it in the `abuseipdb` field. Keep credentials out of screenshots, chat and repository files.
 2. Open **Sentinel → Settings → Intelligence providers**. Check the provider and save. Only enable services you want to use for future event lookups. Save any limit changes before testing. A paused service cannot make requests.
 3. Select **Test Provider** beside the service. The result appears on its row with elapsed server time. Check **Request limits** for actual usage. Tests use the same saved budgets, caches and server cooldowns as event lookups.
@@ -207,7 +233,7 @@ A numbered marker counts distinct IPs within a cluster. Repeated attempts from o
 | Tor | Checks the address against the exit list, downloading the list only when needed. |
 | MaxMind | Requires configured daily updates. Checks access to the City download with a HEAD request. It does not download or replace files. Use **Check databases** for updates. |
 
-**Checked** means a lookup returned usable data. Repeat a successful remote lookup to verify **Cached**. A cache hit does not contact the service or revalidate credentials. Cached lookups last up to 24 hours (one hour for Tor) and clear at restart. The MaxMind access check uses a request each time. **Access denied** means the service refused access. Check the key and plan. **No match** means there was no usable record. **Rate limited** shows when to retry if known. A failed request can still count toward the provider budget.
+**Checked** means a lookup returned usable data. Repeat a successful remote lookup to verify **Cached**. A cache hit does not contact the service or revalidate credentials. Cached lookups last up to 24 hours (one hour for Tor) and survive restarts. The MaxMind access check uses a request each time. **Access denied** means the service refused access. Check the key and plan. **No match** means there was no usable record. **Rate limited** shows when to retry if known. A failed request can still count toward the provider budget.
 
 Tests do not use saved event addresses, submit reports, create or update events, trigger alerts, change blocking rules or affect monitoring statistics and Home Assistant snapshots. Only service health, request accounting, caches and operational diagnostics can change. Demo mode makes no provider calls.
 

@@ -22,6 +22,8 @@ export const configSchema = z.strictObject({
       ),
     )
     .default(quotaDefaults),
+  osintMode: z.enum(["passive", "active"]).default("passive"),
+  cacheHours: z.int().min(1).max(24).default(24),
   redactMobile: z.boolean().default(true),
   reputationAlerts: z.boolean().default(false),
   firstCountry: z.boolean().default(false),

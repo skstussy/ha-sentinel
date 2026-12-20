@@ -46,7 +46,7 @@ import {
   Timeline,
   Ranking,
   Flag,
-  GeoConflict,
+  SourceEvidence,
   Badge,
   Empty,
   Select,
@@ -61,6 +61,7 @@ import "./themes.css";
 import "./command.css";
 import "./studio.css";
 import { Centre } from "./Centre";
+import { IPTools } from "./IPTools";
 import { Health as SystemHealth } from "./Studio";
 import { Command, Briefing } from "./Command.jsx";
 import { Workspace } from "./Workspace.jsx";
@@ -80,7 +81,7 @@ import {
   Report,
   Evidence,
 } from "./Investigate";
-import { FolderSearch, ScrollText } from "lucide-react";
+import { FolderSearch, ScrollText, Telescope } from "lucide-react";
 const pages = [
   "Overview",
   "Live Monitor",
@@ -97,6 +98,7 @@ const pages = [
   "Command Center",
   "Investigation Centre",
   "System Health",
+  "IP Tools",
 ];
 const icons = [
   LayoutDashboard,
@@ -114,6 +116,7 @@ const icons = [
   MonitorPlay,
   FolderSearch,
   Activity,
+  Telescope,
 ];
 const date = (t) =>
   new Date(t).toLocaleString("en-GB", {
@@ -414,7 +417,7 @@ function App() {
           </button>
         </div>
         <nav>
-          {[0, 12, 1, 2, 3, 10, 13, 4, 5, 6, 7, 8, 11, 14, 9].map((i) => {
+          {[0, 12, 1, 2, 3, 10, 13, 4, 15, 5, 6, 7, 8, 11, 14, 9].map((i) => {
             const p = pages[i];
             let Icon = icons[i];
             return (
@@ -687,6 +690,14 @@ function App() {
             initial={filter.sourceIp}
             masked={p.mask || p.privacy}
             {...{ state, action, go, api }}
+          />
+        )}
+        {page === 15 && (
+          <IPTools
+            key={p.mask || p.privacy ? "masked" : "tools"}
+            initial={filter.sourceIp}
+            masked={p.mask || p.privacy}
+            {...{ state, action, go, api, download }}
           />
         )}
         {page === 14 && <SystemHealth state={state} />}
@@ -1512,7 +1523,15 @@ function Investigation({
                 : "Insufficient evidence to classify"}
           </p>
         )}
-        {!masked && <GeoConflict detail record={e} />}
+        {!masked && (
+          <>
+            <SourceEvidence detail record={e} />
+            {e.assessment && <p>At detection · {e.assessment.summary}</p>}
+            <button className="btn" onClick={() => go(15, { sourceIp: e.ip })}>
+              Open IP Tools
+            </button>
+          </>
+        )}
         <Evidence {...{ e, demo, action, config }} />
         <h3>Investigation notes</h3>
         {e.notes?.map((x, i) => (
@@ -1813,6 +1832,26 @@ function SettingsForm({ page, config, health, demo, action, usage }) {
             3650,
           )}
           <h3>Intelligence providers</h3>
+          <label>
+            Investigation mode{" "}
+            <select
+              value={c.osintMode}
+              disabled={demo}
+              onChange={(e) => change("osintMode", e.target.value)}
+            >
+              <option value="passive">Passive · local evidence</option>
+              <option value="active">
+                Active OSINT · automatic provider checks
+              </option>
+            </select>
+          </label>
+          <p>
+            Passive uses local files, saved checks and cache. Active OSINT
+            automatically checks new public event sources with enabled services
+            and allows confirmed manual checks and schedules. Neither mode
+            connects directly to the source. Database updates have separate
+            controls.
+          </p>
           <p>
             GeoLite2 works offline. Tor downloads an exit list. Other enabled
             services can receive the source address, including DNS resolvers for
@@ -1828,6 +1867,7 @@ function SettingsForm({ page, config, health, demo, action, usage }) {
               key={name}
               {...{ name, action, demo, health }}
               dirty={!!draft || saving}
+              passive={c.osintMode === "passive"}
               paused={usage?.[name]?.disabled}
               enabled={c.providers.includes(name)}
               onToggle={(checked) =>
@@ -1840,7 +1880,11 @@ function SettingsForm({ page, config, health, demo, action, usage }) {
               }
             />
           ))}
-          <RateSettings limits={c.quotas} {...{ usage, change, demo }} />
+          <RateSettings
+            hours={c.cacheHours}
+            limits={c.quotas}
+            {...{ usage, change, demo }}
+          />
         </>
       )}
       <button className="primary" disabled={saving}>

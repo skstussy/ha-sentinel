@@ -9,7 +9,7 @@ import {
   ShieldBan,
   KeyRound,
 } from "lucide-react";
-import { GeoConflict } from "./ui";
+import { SourceEvidence } from "./ui";
 import { replayHistory, located } from "../shared.mjs";
 import { ReplayChart } from "./Command.jsx";
 import { World } from "./Map";
@@ -284,7 +284,7 @@ export function Replay({ all, bans, mapProps, demo, cases }) {
                 {selected.ban ? "View ban" : "View event"}
               </button>
             </div>
-            {!masked && <GeoConflict detail record={selected} />}
+            {!masked && <SourceEvidence detail record={selected} />}
             {!masked && selected.ban && (
               <div className="replayFacts">
                 {[

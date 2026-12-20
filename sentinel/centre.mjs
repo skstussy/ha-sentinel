@@ -157,6 +157,7 @@ export function centre(db, audit, config) {
       days &&
       (!confirmed ||
         kind !== "Watch IP" ||
+        config().osintMode !== "active" ||
         !provider ||
         !config().providers.includes(provider) ||
         addressKind(target) !== "public" ||
@@ -197,7 +198,7 @@ export function centre(db, audit, config) {
     stopped = () => false,
     now = Date.now(),
   ) {
-    if (running || stopped()) return;
+    if (running || stopped() || config().osintMode !== "active") return;
     const r = q(
       "SELECT * FROM registry WHERE days>0 AND due<=? ORDER BY due,id LIMIT 1",
     ).get(now);

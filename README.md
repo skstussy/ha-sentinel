@@ -23,7 +23,7 @@ All screenshots use isolated simulated data. [Mobile](docs/mobile.png) · [Inter
 
 ![Midnight Sentinel with a local map and simulated alerts](docs/midnight.png)
 
-## Upgrading to 2.0.1
+## Upgrading to 2.0.2
 
 Back up Sentinel first. In Home Assistant, update **HA Sentinel** under **Settings → Apps** and update the companion separately in HACS. Restart Home Assistant after the HACS change. Open **System Health** in Sentinel to check both versions. Companion snapshots must be enabled for the version check. An older companion or a stale signal displays as unconfirmed.
 
@@ -32,6 +32,14 @@ Back up Sentinel first. In Home Assistant, update **HA Sentinel** under **Settin
 - **Investigation Centre** keeps the original evidence, decision history and notes for each source. Add known devices, network labels or IP and ASN watches. A device match never unblocks or trusts a source.
 - **Attack Map → Historical replay → Explore & compare** compares periods, filters the calendar and saves annotated replay positions on the current device.
 - **Notifications** offers a generic delivery test, mobile address masking, grouped alerts and optional first-seen and reputation alerts. External checks require explicit provider setup. [Privacy and operating details](sentinel/DOCS.md#investigation-centre)
+
+## IP Tools
+
+Enter an IPv4 or IPv6 address in **IP Tools**, or open a source in Command Center, Investigation Centre or IP Intelligence and choose **Open IP Tools**. Run a local review to compare ASN, network type, reputation history, forwarded HA logs and related sources. **Re-evaluate locally** never sends the IP to an external provider. **Redacted report** exports a summary without addresses, locations, times or personal labels.
+
+Choose **Settings → Intelligence providers → Investigation mode**. New installations start in **Passive** mode. **Active OSINT** automatically checks public sources from new failures using enabled services. Upgrades preserve existing provider choices and automatic lookups. Active OSINT can disclose addresses to those services. Neither mode probes remote hosts.
+
+Provider results survive restarts. Adjust the lifetime under **Settings → Request limits**. [Read about caching, background checks and privacy](sentinel/DOCS.md#ip-tools).
 
 ## Command Center
 
@@ -93,7 +101,7 @@ Purple diamonds mark when Home Assistant banned an IP. Circles mark recorded log
 
 ## Test a provider
 
-Open the live app and go to **Settings → Intelligence providers**. Enable the provider you want to use, save changes, then select **Test Provider** on its row. For services that need a key, enter it in the HA app configuration and restart Sentinel first. Enabling a remote provider also permits lookups for future public source IPs.
+Open the live app and go to **Settings → Intelligence providers**. Enable the provider you want to use, save changes, then select **Test Provider** on its row. For services that need a key, enter it in the HA app configuration and restart Sentinel first. For external tests select **Active OSINT** first. This also allows enabled providers to check future public event sources.
 
 For AbuseIPDB, look for **Checked** and the response time. Select **Test Provider** again to see **Cached** without spending another request. A first result of **Cached** means the lookup was already available. Tests use a fixed public IP or a service-specific check. They leave events, alerts, incident counts and dashboard statistics untouched. [Test results and privacy](sentinel/DOCS.md#test-a-provider)
 

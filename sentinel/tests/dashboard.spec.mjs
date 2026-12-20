@@ -134,10 +134,14 @@ test("provider buttons use saved settings and cache without recording failures",
     const button = p.getByRole("button", { name: "Test Provider · AbuseIPDB" });
     const row = p.locator(".providerRow").filter({ has: button });
     await expect(button).toBeDisabled();
+    await expect(p.getByLabel("Investigation mode")).toHaveValue("passive");
+    await p.getByLabel("Investigation mode").selectOption("active");
+    await p.getByLabel("Provider cache lifetime").fill("6");
     await p.getByRole("checkbox", { name: "AbuseIPDB", exact: true }).check();
     await expect(row).toContainText("Save changes before testing");
     await p.getByText("Save changes", { exact: true }).click();
     await expect(button).toBeEnabled();
+    expect(app.store.config.cacheHours).toBe(6);
     await button.click();
     await expect(row).toContainText("Checked");
     await expect(p.locator(".rateSettings")).toContainText(
@@ -150,6 +154,17 @@ test("provider buttons use saved settings and cache without recording failures",
     expect(await row.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
       true,
     );
+    await p.setViewportSize({ width: 1280, height: 860 });
+    await p.getByTitle("IP Tools", { exact: true }).click();
+    const { providerTestIP } = await import("../shared.mjs");
+    await p.getByLabel("IP address to investigate").fill(providerTestIP);
+    await p.getByRole("button", { name: "Run local tools" }).click();
+    await expect(p.locator(".toolsPage")).toContainText("0% abuse confidence");
+    await p.getByLabel("Check AbuseIPDB").check();
+    p.once("dialog", (dialog) => dialog.accept());
+    await p.getByText("Queue selected checks").click();
+    await expect(p.locator(".toolsPage")).toContainText("AbuseIPDB · Cached");
+    await expect(p.locator(".toolsPage")).toContainText("Cache expires");
     expect(calls).toBe(1);
     expect(app.store.sensors().failed_logins).toBe(0);
   } finally {
@@ -428,20 +443,47 @@ test("cached reviews populate both timelines and expose geography without provid
       b.review.AbuseIPDB = {
         status: "Cached",
         checked: at + 10000,
-        evidence: { at, cc: i % 5 === 0 ? "CA" : "FR", reports: i, abuse: 0 },
+        evidence: {
+          at,
+          cc: i % 5 === 0 ? "CA" : "FR",
+          reports: i,
+          abuse: 0,
+          networkType:
+            i === 0 ? "Data Center/Web Hosting/Transit" : "Fixed Line ISP",
+        },
       };
+      if (i === 5 || i === 1)
+        b.review.IPinfo = {
+          status: "Cached",
+          evidence: { at, vpn: true, proxy: false },
+        };
     }),
   );
   await p.getByRole("button", { name: "Show all 12" }).click();
   const list = p.locator("#command-review-rows");
   await expect(list.locator(".geoBadge")).toHaveCount(3);
+  await expect(list.locator(".networkSummary")).toHaveText([
+    "VPN",
+    "VPN",
+    "Hosting",
+  ]);
   await p.getByTitle("Screenshot privacy").click();
   await expect(list.locator(".geoBadge")).toHaveCount(0);
+  await expect(list.locator(".networkSummary")).toHaveCount(0);
   await p.getByTitle("Screenshot privacy").click();
   await list.getByText(ips.at(-1) + " ·").click();
   const dialog = p.getByRole("dialog", { name: "Source inspection" });
   await expect(dialog.locator(".geoNotice")).toContainText(
     "GeoLite2 · France (FR) / AbuseIPDB · Canada (CA)",
+  );
+  await expect(dialog.locator(".networkRow")).toContainText(
+    "Data Center/Web Hosting/Transit",
+  );
+  await expect(dialog.locator(".networkDetails")).toContainText(
+    "VPN and Proxy · Unknown in saved evidence",
+  );
+  await expect(dialog.locator(".networkDetails")).not.toContainText(
+    "VPN · Reported",
   );
   await dialog.getByText("Open case file").click();
   const cases = p.locator(".caseList button");
@@ -460,6 +502,13 @@ test("cached reviews populate both timelines and expose geography without provid
       })
       .click();
     await expect(p.locator(".caseGrid article h2")).toHaveText(ip);
+    if (ip === ips.at(-6) || ip === ips.at(-2)) {
+      const evidence = p.locator(".caseGrid article .networkDetails");
+      await expect(evidence).toContainText("IPinfo");
+      await expect(evidence).toContainText("VPN · Reported");
+      await expect(evidence).toContainText("Proxy · No signal");
+      await expect(evidence).not.toContainText("Unknown in saved evidence");
+    }
     await expect(timeline.locator("summary")).toHaveText(
       "Reputation timeline · 1 check",
     );
@@ -492,8 +541,24 @@ test("cached reviews populate both timelines and expose geography without provid
     .selectOption({ label: "Country conflict" });
   await expect(slider).toHaveAttribute("max", "3");
   await expect(p.locator(".replay .geoNotice")).toContainText("Canada (CA)");
+  await expect(p.locator(".replay .networkDetails")).toContainText(
+    "Data Center/Web Hosting/Transit",
+  );
+  await slider.press("ArrowRight");
+  await expect(p.locator(".replay .networkDetails")).toContainText(
+    "VPN · Reported",
+  );
+  await p.getByLabel("Replay signals").selectOption("Hosting");
+  await expect(slider).toHaveAttribute("max", "1");
+  await expect(p.locator(".replay .networkDetails")).toContainText("Hosting");
+  await p.getByLabel("Replay signals").selectOption("VPN");
+  await expect(slider).toHaveAttribute("max", "1");
+  await expect(p.locator(".replay .networkDetails")).toContainText(
+    "VPN · Reported",
+  );
   await p.getByTitle("Screenshot privacy").click();
   await expect(p.locator(".replay .geoNotice")).toHaveCount(0);
+  await expect(p.locator(".replay .networkDetails")).toHaveCount(0);
   await p.getByText("All history", { exact: true }).click();
   await expect(slider).toHaveAttribute("max", "12");
   expect(actions).toEqual([]);
@@ -829,4 +894,41 @@ test("all navigation and saved settings, tablet and mobile layout", async ({
       await p.evaluate(() => document.body.scrollWidth),
     ).toBeLessThanOrEqual(320);
   }
+});
+
+test("IP Tools local checks, address validation, privacy, mobile and redacted export", async ({
+  page: p,
+}) => {
+  await p.getByTitle("IP Tools", { exact: true }).click();
+  const address = p.getByLabel("IP address to investigate");
+  const button = p.getByRole("button", { name: "Run local tools" });
+  await address.fill("https://example.invalid");
+  await expect(button).toBeDisabled();
+  await address.fill("2001:db8::27");
+  await button.click();
+  const tools = p.locator(".toolsPage");
+  await expect(tools).toContainText("2001:db8::/48");
+  await expect(tools).toContainText("documentation");
+  await expect(tools).not.toContainText("Queue selected checks");
+  const [download] = await Promise.all([
+    p.waitForEvent("download"),
+    p.getByText("Redacted report", { exact: true }).click(),
+  ]);
+  const { readFile } = await import("node:fs/promises");
+  const report = JSON.parse(await readFile(await download.path(), "utf8"));
+  expect(report.attempts).toBe(0);
+  expect(JSON.stringify(report)).not.toContain("2001:db8");
+  await p.setViewportSize({ width: 360, height: 800 });
+  await p.getByText("Re-evaluate locally").click();
+  await expect(tools).toContainText("IPv6");
+  expect(
+    await p.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+  ).toBeLessThanOrEqual(1);
+  await p.getByTitle("Screenshot privacy").click();
+  await expect(p.locator("body")).not.toContainText("2001:db8");
+  await expect(address).toHaveCount(0);
+  const denied = await p.request.post("/api/tools", {
+    data: { ip: "192.0.2.1" },
+  });
+  expect(denied.status()).toBe(403);
 });

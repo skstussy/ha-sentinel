@@ -16,6 +16,7 @@ import { banReviews } from "../bans.mjs";
 import { setTimeout as wait } from "node:timers/promises";
 import {
   countryConflict,
+  networkEvidence,
   confidence,
   investigationReport,
   providerNames,
@@ -97,6 +98,49 @@ test("legacy verdicts merge by observation time, with zero and false preserved",
       },
     ]),
     [],
+  );
+});
+test("network labels require provider evidence, preserve explicit negatives and omit unrelated fields", () => {
+  const observations = {
+    GeoLite2: { cc: "FR", org: "Sample VPN" },
+    IPinfo: { vpn: false, proxy: true, cloud: false, host: "sample.invalid" },
+    AbuseIPDB: {
+      networkType: "Data Center/Web Hosting/Transit",
+      tor: false,
+      abuse: 99,
+    },
+    Tor: { tor: true },
+    VirusTotal: { activity: "proxy", vpn: "true" },
+  };
+  const review = Object.fromEntries(
+    Object.entries(observations).map(([k, evidence]) => [k, { evidence }]),
+  );
+  const expected = [
+    { provider: "IPinfo", vpn: false, proxy: true, hosting: false },
+    {
+      provider: "AbuseIPDB",
+      networkType: "Data Center/Web Hosting/Transit",
+      tor: false,
+      hosting: true,
+    },
+    { provider: "Tor", tor: true },
+  ];
+  assert.deepEqual(networkEvidence({ observations }), expected);
+  assert.deepEqual(networkEvidence({ review }), expected);
+  const ban = { ip: "192.0.2.5", banned: 42, review, eligible: true };
+  const snapshot = replayHistory([], [ban]).rows[0];
+  assert.deepEqual(networkEvidence(snapshot), expected);
+  assert.deepEqual(
+    networkEvidence({
+      review: { GeoLite2: review.GeoLite2, IPinfo: { status: "Rate limited" } },
+    }),
+    [],
+  );
+  assert.deepEqual(
+    networkEvidence({
+      observations: { AbuseIPDB: { networkType: "Fixed Line ISP" } },
+    }),
+    [{ provider: "AbuseIPDB", networkType: "Fixed Line ISP" }],
   );
 });
 test("country disagreement is per record and preserves the original replay pin", () => {
@@ -355,6 +399,7 @@ const fixtures = process.env.TEST_MMDB_DIR;
 test("native ban reviews are opt-in, quota aware, deduplicated and independent of events", async (t) => {
   const store = database(":memory:");
   const settings = structuredClone(store.config);
+  settings.osintMode = "active";
   settings.providers = ["AbuseIPDB", "GeoLite2"];
   settings.quotas.AbuseIPDB.minute = 1;
   store.action({ action: "settings", config: settings }, "admin");

@@ -17,7 +17,7 @@ import {
   prefix,
 } from "./insights.mjs";
 import { Clues, Verdicts, useRetained } from "./Centre";
-import { num, Flag, GeoConflict } from "./ui";
+import { num, Flag, SourceEvidence } from "./ui";
 import { confidence } from "../shared.mjs";
 
 const stamp = (t) =>
@@ -249,10 +249,13 @@ function Profile({ ip, state, ban, open, go, api }) {
           HA ban<b>{ban ? stamp(ban.time) : "None reviewed"}</b>
         </span>
       </div>
-      <GeoConflict detail record={ban} context="Ban review" />
-      <GeoConflict detail record={head} context="Latest event" />
+      <SourceEvidence detail record={ban} context="Ban review" />
+      <SourceEvidence detail record={head} context="Latest event" />
       <Clues {...{ state, ip, rows, ban }} />
       <div className="opsLinks">
+        <button className="btn" onClick={() => go(15, { sourceIp: ip })}>
+          Open IP Tools
+        </button>
         <button className="btn" onClick={() => go(13, { sourceIp: ip })}>
           Open case file
         </button>
@@ -400,7 +403,7 @@ export function Workspace({ state, open, go, api, initial, masked }) {
           >
             <Flag cc={e.cc} />
             <span>
-              <code>{e.ip}</code> <GeoConflict record={e} />
+              <code>{e.ip}</code> <SourceEvidence record={e} />
               <small>
                 {e.ban ? "HA ban · " : ""}
                 {e.count} attempts {e.asn && " · AS" + e.asn}

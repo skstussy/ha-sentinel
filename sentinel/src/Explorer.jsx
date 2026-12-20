@@ -1,5 +1,11 @@
 import React, { useMemo, useState } from "react";
-import { countryConflict, severity, located } from "../shared.mjs";
+import {
+  networkTags,
+  networkEvidence,
+  countryConflict,
+  severity,
+  located,
+} from "../shared.mjs";
 import { miniMap } from "./Map";
 export function dayKey(ms) {
   let d = new Date(ms);
@@ -8,6 +14,10 @@ export function dayKey(ms) {
     .slice(0, 10);
 }
 export function dimension(e, k) {
+  if (k === "signals") {
+    const tags = networkTags(networkEvidence(e));
+    return tags.length ? tags : ["No positive signal"];
+  }
   if (k === "geography")
     return countryConflict(e) ? "Country conflict" : "No known conflict";
   if (k === "country") return e.country || "Unknown";
@@ -20,7 +30,11 @@ export function selectedRows(rows, source, filters) {
     (e) =>
       (source === "all" || !!e.ban === (source === "bans")) &&
       Object.entries(filters).every(
-        ([k, value]) => !value || dimension(e, k) === value,
+        ([k, value]) =>
+          !value ||
+          (k === "signals"
+            ? dimension(e, k).includes(value)
+            : dimension(e, k) === value),
       ),
   );
 }
@@ -172,10 +186,9 @@ export function Explorer({
   });
   const choices = useMemo(
     () =>
-      ["country", "geography", "network", "provider", "risk"].map((k) => [
-        k,
-        [...new Set(rows.map((e) => dimension(e, k)))].sort(),
-      ]),
+      ["country", "geography", "signals", "network", "provider", "risk"].map(
+        (k) => [k, [...new Set(rows.flatMap((e) => dimension(e, k)))].sort()],
+      ),
     [rows],
   );
   function commit(next) {
@@ -200,6 +213,7 @@ export function Explorer({
                 {
                   {
                     geography: "Country evidence",
+                    signals: "Network signals",
                     network: "ASN",
                     provider: "Network provider",
                     country: "Country",

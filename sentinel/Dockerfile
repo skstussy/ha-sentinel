@@ -13,6 +13,7 @@ ENV NODE_ENV=production HOST=0.0.0.0 PORT=8099 DATA_DIR=/data
 COPY --from=builder /opt/sentinel/node_modules ./node_modules
 COPY --from=builder /opt/sentinel/dist ./dist
 COPY *.mjs package.json ./
+COPY src/insights.mjs ./src/insights.mjs
 RUN mkdir -p /data && chown node:node /data
 EXPOSE 8099
 CMD ["node","server.mjs"]

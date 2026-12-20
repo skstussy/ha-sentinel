@@ -402,3 +402,138 @@ html[data-calm="true"]
   grid-column: 1/-1;
   color: var(--subtle);
 }
+
+.networkNotice {
+  margin: 8px 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.networkDetails {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.networkDetails small {
+  color: var(--subtle);
+}
+.networkRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 10px;
+}
+.networkRow > strong {
+  min-width: 6.5em;
+}
+.networkRow > span {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.networkSignal,
+.networkSummary {
+  display: inline-block;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--subtle);
+}
+.networkSummary,
+.networkSignal[data-reported="true"] {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  padding: 2px 7px;
+  border-radius: 6px;
+  color: inherit;
+  font-weight: 600;
+}
+.networkSummary {
+  margin-inline-start: 5px;
+  vertical-align: middle;
+}
+
+.toolsGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(290px, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.toolsLead {
+  border-top: 3px solid var(--accent);
+}
+.toolsLead form {
+  align-items: end;
+}
+.toolsLead form label {
+  flex: 1 1 260px;
+}
+.toolsLead input {
+  font-variant-numeric: tabular-nums;
+}
+.toolsPage progress {
+  accent-color: var(--accent);
+  width: 100%;
+  height: 6px;
+}
+.toolsPage small {
+  color: var(--subtle);
+  line-height: 1.55;
+}
+.toolsPage p {
+  font-size: 14px;
+  line-height: 1.6;
+}
+.toolService {
+  display: grid;
+  gap: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.toolService .opsHead {
+  margin: 0;
+}
+.toolsPage .toolChoice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.toolsPage .toolChoice input {
+  width: auto;
+  accent-color: var(--accent);
+}
+.toolsPage .facts2 span {
+  font-variant-numeric: tabular-nums;
+}
+.toolsPage details > summary {
+  cursor: pointer;
+  padding: 10px;
+}
+@media (max-width: 980px) {
+  .toolsGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .toolsPage .opsHead {
+    flex-wrap: wrap;
+  }
+  .toolsPage .evidenceLine {
+    grid-template-columns: 1fr 1.6fr;
+  }
+  .toolsPage .evidenceLine time {
+    grid-column: 1/-1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .toolsPage .toolService,
+  .toolsGrid .card {
+    animation: surfaceIn 0.28s ease-out;
+  }
+}

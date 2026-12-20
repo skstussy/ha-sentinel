@@ -32,6 +32,8 @@ export function database(
  CREATE INDEX IF NOT EXISTS source ON events(ip,time);
  CREATE INDEX IF NOT EXISTS country ON events(cc);
  CREATE TABLE IF NOT EXISTS policy(ip TEXT PRIMARY KEY,status TEXT,until INTEGER,time INTEGER);
+ CREATE TABLE IF NOT EXISTS provider_cache(service TEXT NOT NULL, address TEXT NOT NULL, observed INTEGER NOT NULL, expires INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(service,address));
+ CREATE INDEX IF NOT EXISTS cache_expiry ON provider_cache(expires);
  CREATE TABLE IF NOT EXISTS reputation(ip TEXT,provider TEXT,at INTEGER,data TEXT NOT NULL,PRIMARY KEY(ip,at,provider));
  CREATE TABLE IF NOT EXISTS ban_reviews(ip TEXT PRIMARY KEY,banned INTEGER,checked INTEGER NOT NULL,data TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS config(id INTEGER PRIMARY KEY,data TEXT);
@@ -39,17 +41,19 @@ export function database(
  CREATE TEMP VIEW monitor_events AS SELECT * FROM events WHERE id NOT IN (SELECT id FROM archived_tests);
  CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,time INTEGER,actor TEXT,action TEXT,target TEXT);`);
   const q = (sql) => db.prepare(sql);
-  let config = demo
-    ? structuredClone(defaults)
-    : configSchema.parse(
-        JSON.parse(q("SELECT data FROM config").get()?.data || "null") || {
-          ...defaults,
-          destination: false,
-          lat: 0,
-          lon: 0,
-        },
-      );
-  config = configSchema.parse(config);
+  const saved = JSON.parse(q("SELECT data FROM config").get()?.data || "null");
+  // Preserve previously enabled automatic providers on upgrade. Fresh installs are local only.
+  if (
+    saved &&
+    !saved.osintMode &&
+    saved.providers?.some((p) => p !== "GeoLite2")
+  )
+    saved.osintMode = "active";
+  let config = configSchema.parse(
+    demo
+      ? structuredClone(defaults)
+      : saved || { ...defaults, destination: false, lat: 0, lon: 0 },
+  );
   if (demo) seed(db, config);
   const cases = casebook(db);
   const audit = (actor, action, target = "") =>
@@ -87,6 +91,10 @@ export function database(
   function purge() {
     const cutoff = Date.now() - config.retention * day;
     hub.purge(cutoff);
+    q("DELETE FROM provider_cache WHERE expires<=? OR observed<=?").run(
+      Date.now(),
+      Date.now() - config.cacheHours * 3600000,
+    );
     q("DELETE FROM events WHERE time<?").run(cutoff);
     q("DELETE FROM reputation WHERE at<?").run(cutoff);
     q("DELETE FROM ban_reviews WHERE checked<?").run(cutoff);

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from "react";
 import ipaddr from "ipaddr.js";
-import { GeoConflict } from "./ui";
+import { SourceEvidence } from "./ui";
 import { banRecords, prefix, reputation } from "./insights.mjs";
 import { countryConflict, day } from "../shared.mjs";
 import { FolderSearch, ShieldCheck, Download } from "lucide-react";
@@ -84,8 +84,8 @@ export function Clues({ state, ip, rows, ban }) {
     </div>
   );
 }
-function Registry({ state, action, address }) {
-  const [kind, set] = useState("Device"),
+export function Registry({ state, action, address, watch = false }) {
+  const [kind, set] = useState(watch ? "Watch IP" : "Device"),
     [days, period] = useState(0),
     [target, edit] = useState(address || "");
   const providers = state.config.providers.filter((x) =>
@@ -180,7 +180,10 @@ function Registry({ state, action, address }) {
             <input name="agent" placeholder="HomeAssistant" maxLength={40} />
           </label>
         )}
-        {kind === "Watch IP" && (
+        {kind === "Watch IP" && state.config.osintMode !== "active" && (
+          <small>Scheduled checks require Active OSINT.</small>
+        )}
+        {kind === "Watch IP" && state.config.osintMode === "active" && (
           <>
             <label>
               Recheck
@@ -437,6 +440,9 @@ function Dossier({ ip, state, action, api, go, select }) {
           <FolderSearch />
           {ip}
         </h2>
+        <button className="btn" onClick={() => go(15, { sourceIp: ip })}>
+          Open IP Tools
+        </button>
         <button className="btn" onClick={() => go(4, { sourceIp: ip })}>
           Open IP workspace
         </button>
@@ -449,8 +455,8 @@ function Dossier({ ip, state, action, api, go, select }) {
           {facts.asn ? "· AS" + facts.asn : ""}
         </span>
       </div>
-      <GeoConflict detail record={ban} context="Ban review" />
-      <GeoConflict detail record={rows[0]} context="Latest event" />
+      <SourceEvidence detail record={ban} context="Ban review" />
+      <SourceEvidence detail record={rows[0]} context="Latest event" />
       {failed && (
         <p role="alert">
           Some local history could not be loaded. Counts may be incomplete.
@@ -532,12 +538,12 @@ function Dossier({ ip, state, action, api, go, select }) {
       {file?.initial && (
         <details>
           <summary>Original evidence</summary>
-          <GeoConflict
+          <SourceEvidence
             detail
             record={file.initial}
             context="Original ban review"
           />
-          <GeoConflict
+          <SourceEvidence
             detail
             record={file.initial.event}
             context="Original event"
@@ -604,7 +610,7 @@ export function Centre({ state, initial, action, api, go, masked }) {
     [state.files],
   );
   const [onlyConflicts, filterConflicts] = useState(false);
-  const { choices, conflicts } = useMemo(() => {
+  const { choices, conflicts, sources } = useMemo(() => {
     const bans = banRecords(state.bans);
     const choices = [
       ...new Set(
@@ -612,14 +618,17 @@ export function Centre({ state, initial, action, api, go, masked }) {
       ),
     ];
     const conflicts = new Map(),
-      seen = new Set();
+      sources = new Map();
     for (const e of state.all) {
-      if (seen.has(e.ip)) continue;
-      seen.add(e.ip);
+      if (sources.has(e.ip)) continue;
+      sources.set(e.ip, e);
       if (countryConflict(e)) conflicts.set(e.ip, e);
     }
-    for (const e of bans) if (countryConflict(e)) conflicts.set(e.ip, e);
-    return { choices, conflicts };
+    for (const e of bans) {
+      sources.set(e.ip, e);
+      if (countryConflict(e)) conflicts.set(e.ip, e);
+    }
+    return { choices, conflicts, sources };
   }, [state.files, state.bans, state.all]);
   if (masked)
     return (
@@ -666,7 +675,7 @@ export function Centre({ state, initial, action, api, go, masked }) {
                 onClick={() => select(a)}
               >
                 {a}
-                <GeoConflict record={conflicts.get(a)} />
+                <SourceEvidence record={conflicts.get(a) || sources.get(a)} />
                 <small>{byIP.get(a) || "Unfiled"}</small>
               </button>
             ))}

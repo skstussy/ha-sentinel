@@ -1,7 +1,7 @@
 import { requestBudget } from "./limits.mjs";
 import { Resolver } from "node:dns/promises";
 import { external, ip, matches, networks } from "./security.mjs";
-import { day, confidence, providerNames } from "./shared.mjs";
+import { confidence, providerNames } from "./shared.mjs";
 const labels = new Intl.DisplayNames("en", { type: "region" });
 const resolver = new Resolver({ timeout: 1500, tries: 1 });
 function shorten(s) {
@@ -41,6 +41,7 @@ export function intelligence(
   geo,
   dns = resolver,
   budget = requestBudget(),
+  store,
 ) {
   const keys = {
     IPinfo: opts.ipinfo || env.IPINFO_TOKEN,
@@ -52,11 +53,63 @@ export function intelligence(
     health[name] = key ? "Key configured" : "No key";
   const cache = new Map(),
     pending = new Map();
+  // The persistent cache stores selected, normalized fields, never headers or raw responses.
+  const db = store?.db;
+  const saved = db?.prepare(
+    "SELECT observed, expires, data FROM provider_cache WHERE service=? AND address=?",
+  );
+  const write = db?.prepare(
+    "INSERT OR REPLACE INTO provider_cache VALUES (?,?,?,?,?)",
+  );
+  const trim = db?.prepare(
+    "DELETE FROM provider_cache WHERE rowid IN (SELECT rowid FROM provider_cache ORDER BY expires DESC LIMIT -1 OFFSET 8000)",
+  );
+  const ttl = (p) =>
+    (p === "Tor" ? 1 : (store?.config.cacheHours ?? 24)) * 3600000;
+  function cached(p, address, now) {
+    if (db && !db.isOpen) return;
+    const row = saved?.get(p, address);
+    const item = row
+      ? { at: row.observed, until: row.expires, data: JSON.parse(row.data) }
+      : cache.get(p + ":" + address);
+    if (item && item.at <= now && Math.min(item.until, item.at + ttl(p)) > now)
+      return item;
+  }
+  function save(p, address, at, result) {
+    const data = Object.fromEntries(
+      Object.entries(result || {})
+        .map(([k, v]) => [k, typeof v === "string" ? shorten(v) : v])
+        .filter(
+          ([, v]) =>
+            typeof v === "boolean" ||
+            Number.isFinite(v) ||
+            (typeof v === "string" && v.length),
+        ),
+    );
+    const until = at + ttl(p);
+    if (Object.keys(data).length) {
+      if (db?.isOpen) {
+        write.run(p, address, at, until, JSON.stringify(data));
+        trim.run();
+      } else if (!db) {
+        if (cache.size >= 8000) cache.delete(cache.keys().next().value);
+        cache.set(p + ":" + address, { data, at, until });
+      }
+    }
+    return { data, at, until };
+  }
+  let exitRequest;
   let exits,
     expiry = 0,
     registries = {};
   async function lookup(provider, address) {
     function reserve() {
+      if (
+        store &&
+        (store.config.osintMode !== "active" ||
+          !store.config.providers.includes(provider))
+      )
+        throw Error("Disabled");
       const count = budget.take(provider);
       health[provider + " usage"] = count + " requests since start";
     }
@@ -143,11 +196,14 @@ export function intelligence(
       }
       case "Tor": {
         if (!exits || Date.now() >= expiry) {
-          const raw = await fetchData(
+          exitRequest ??= fetchData(
             "https://check.torproject.org/torbulkexitlist",
             {},
             true,
-          );
+          ).finally(() => {
+            exitRequest = undefined;
+          });
+          const raw = await exitRequest;
           const list = new Set(raw.split(/\s+/).map(ip).filter(Boolean));
           if (!list.size) throw Error("Empty exit list");
           exits = list;
@@ -157,14 +213,18 @@ export function intelligence(
       }
       case "RDAP": {
         const version = address.includes(":") ? "ipv6" : "ipv4";
-        registries[version] ??= await fetchData(
+        registries[version] ??= fetchData(
           "https://data.iana.org/rdap/" + version + ".json",
-        );
-        const services = registries[version].services.flatMap(([cidrs, urls]) =>
-          cidrs.map((cidr) => [
-            cidr,
-            urls.find((s) => s.startsWith("https://")),
-          ]),
+        ).catch((error) => {
+          delete registries[version];
+          throw error;
+        });
+        const services = (await registries[version]).services.flatMap(
+          ([cidrs, urls]) =>
+            cidrs.map((cidr) => [
+              cidr,
+              urls.find((s) => s.startsWith("https://")),
+            ]),
         );
         const match = services
           .filter(([cidr, url]) => url && matches(address, networks(cidr)))
@@ -175,10 +235,10 @@ export function intelligence(
       }
     }
   }
-  async function get(p, address, force) {
+  async function get(p, address, force, localOnly) {
     const k = p + ":" + address,
       now = Date.now(),
-      entry = cache.get(k);
+      entry = p === "GeoLite2" ? undefined : cached(p, address, now);
     if (p === "GeoLite2") {
       try {
         return { data: await lookup(p, address), at: now, status: "Local" };
@@ -188,25 +248,28 @@ export function intelligence(
     }
     if (p in keys && !keys[p]) return { status: "Missing key" };
     if (!force && entry?.until > now) return { ...entry, status: "Cached" };
-    if (pending.has(k)) return pending.get(k);
+    if (!localOnly && store?.config.osintMode === "passive")
+      return { status: "Passive mode" };
+    if (!localOnly && pending.has(k)) return pending.get(k);
     // Tor reuses a single list across all addresses. A newly tested address
     // can be a cache hit even when it has no per-address entry.
     if (p === "Tor" && exits && now < expiry)
       return {
-        data: { tor: exits.has(address) },
-        at: expiry - 3600000,
+        ...(localOnly
+          ? { at: expiry - 3600000, data: { tor: exits.has(address) } }
+          : save(p, address, expiry - 3600000, { tor: exits.has(address) })),
         status: "Cached",
       };
+    if (localOnly) return { status: "Not cached" };
     const job = lookup(p, address)
       .then((result) => {
         health[p] = "Available";
-        if (cache.size >= 8000) cache.delete(cache.keys().next().value);
-        const value = {
-          data: result,
-          at: now,
-          until: p === "Tor" ? expiry : now + day,
-        };
-        cache.set(k, value);
+        const value = save(
+          p,
+          address,
+          p === "Tor" ? expiry - 3600000 : now,
+          result,
+        );
         return { ...value, status: "Checked" };
       })
       .catch((error) => {
@@ -227,7 +290,7 @@ export function intelligence(
     pending.set(k, job);
     return job;
   }
-  return async (address, providers, force = false) => {
+  return async (address, providers, force = false, localOnly = false) => {
     if (!external(address) || !providers.length) return {};
     const output = {
       providers: [],
@@ -239,10 +302,10 @@ export function intelligence(
     await Promise.all(
       [...new Set(providers)]
         .sort((a, b) => providerNames.indexOf(a) - providerNames.indexOf(b))
-        .map(async (p) => [p, await get(p, address, force)]),
+        .map(async (p) => [p, await get(p, address, force, localOnly)]),
     ).then((results) => {
       for (const [p, { data, status, at }] of results) {
-        if (status !== "Disabled") {
+        if (!localOnly && status !== "Disabled") {
           const key = p + " cache";
           health[key] = (health[key] || 0) + Number(status === "Cached");
           health[p + " checks"] = (health[p + " checks"] || 0) + 1;

@@ -118,6 +118,7 @@ test("opt-in schedules only use selected saved providers for retained public sou
     provider: "AbuseIPDB",
     target: providerTestIP,
   };
+  s.config.osintMode = "active";
   s.config.providers = ["AbuseIPDB"];
   assert.ok(s.action({ ...rule, confirmed: true }, "test"));
   s.record({ ip: providerTestIP });

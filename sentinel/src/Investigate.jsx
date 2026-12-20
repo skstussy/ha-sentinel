@@ -324,8 +324,9 @@ export function Evidence({ e, demo, action, config }) {
             Refresh latest source intelligence
           </button>
           <p>
-            Queries enabled providers for this public address. Refresh updates
-            the latest event only.
+            {config.osintMode === "active"
+              ? "Queries enabled providers for this public address. Refresh updates the latest event only."
+              : "Passive mode only checks local files. Use IP Tools to review all saved evidence."}
           </p>
         </>
       )}
