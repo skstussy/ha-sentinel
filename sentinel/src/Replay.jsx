@@ -1,0 +1,246 @@
+import React, { useState, useEffect, useMemo } from "react";
+import {
+  SkipBack,
+  SkipForward,
+  Pause,
+  Play,
+  RotateCcw,
+  MapPin,
+  ShieldBan,
+  KeyRound,
+} from "lucide-react";
+import { replayHistory, located } from "../shared.mjs";
+import { World } from "./Map";
+import { Period } from "./Customize";
+
+function localDay(ms) {
+  const t = new Date(ms);
+  return new Date(ms - t.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 10);
+}
+const stamp = (ms) =>
+  new Date(ms).toLocaleString(undefined, {
+    dateStyle: "medium",
+    timeStyle: "medium",
+  });
+export function Replay({ all, bans, mapProps, demo }) {
+  // A live poll must not move the selected historical frame or add records mid-play.
+  const [{ rows, undated }] = useState(() => replayHistory(all, bans?.items));
+  const first = localDay(rows[0]?.time ?? Date.now()),
+    last = localDay(rows.at(-1)?.time ?? Date.now());
+  const [[a, b], dates] = useState([first, last]);
+  const [source, filter] = useState("all");
+  const [playing, play] = useState(false);
+  const [index, seek] = useState(0);
+  const [speed, rate] = useState(mapProps.p.speed || 1);
+  const masked = mapProps.p.mask || mapProps.p.privacy;
+  const records = useMemo(() => {
+    const start = new Date(a + "T00:00").getTime(),
+      end = new Date(b + "T23:59:59.999").getTime();
+    return rows.filter(
+      (e) =>
+        e.time >= start &&
+        e.time <= end &&
+        (source === "all" || !!e.ban === (source === "bans")),
+    );
+  }, [a, b, source, rows]);
+  const selected = records[index],
+    total = records.length;
+  const mapped = useMemo(() => records.filter(located).length, [records]);
+  const visible = useMemo(
+    () => records.slice(0, index + 1).reverse(),
+    [records, index],
+  );
+  function jump(to) {
+    play(false);
+    seek(to);
+  }
+  useEffect(() => {
+    if (!playing) return;
+    if (index >= total - 1) {
+      play(false);
+      return;
+    }
+    // In overview mode, batch dense histories but include every intervening point.
+    const batch = speed === 0 ? Math.ceil((total - 1) / 240) : 1;
+    const delay =
+      speed === 0 ? 60000 / Math.ceil((total - 1) / batch) : 1500 / speed;
+    const t = setTimeout(() => seek(Math.min(index + batch, total - 1)), delay);
+    return () => clearTimeout(t);
+  }, [playing, index, speed, total]);
+  function toggle() {
+    if (index === total - 1) seek(0);
+    play(!playing);
+  }
+  const position =
+    selected && [selected.city, selected.country].filter(Boolean).join(", ");
+  return (
+    <section className="replay" aria-label="Historical replay">
+      <div className="card replayControls">
+        <div className="replayFilters">
+          <select
+            aria-label="Replay source"
+            value={source}
+            onChange={(e) => {
+              jump(0);
+              filter(e.target.value);
+            }}
+          >
+            <option value="all">Attempts and HA bans</option>
+            <option value="attempts">Login attempts only</option>
+            <option value="bans">HA bans only</option>
+          </select>
+          <Period
+            a={a}
+            b={b}
+            set={(value) => {
+              jump(0);
+              dates(value);
+            }}
+          />
+          <button
+            className="btn"
+            onClick={() => {
+              jump(0);
+              dates([first, last]);
+              filter("all");
+            }}
+          >
+            All history
+          </button>
+        </div>
+        {selected ? (
+          <>
+            <div className="replayTransport">
+              <button
+                className="btn"
+                title="Restart replay"
+                onClick={() => jump(0)}
+              >
+                <RotateCcw />
+              </button>
+              <button
+                className="btn"
+                title="Previous record"
+                disabled={!index}
+                onClick={() => jump(index - 1)}
+              >
+                <SkipBack />
+              </button>
+              <button className="primary" disabled={total < 2} onClick={toggle}>
+                {playing ? <Pause /> : <Play />}
+                {playing
+                  ? "Pause"
+                  : total > 1 && index === total - 1
+                    ? "Replay"
+                    : "Play"}
+              </button>
+              <button
+                className="btn"
+                title="Next record"
+                disabled={index === total - 1}
+                onClick={() => jump(index + 1)}
+              >
+                <SkipForward />
+              </button>
+              <input
+                type="range"
+                aria-label="Replay position"
+                aria-valuetext={stamp(selected.time)}
+                min="1"
+                max={total}
+                value={index + 1}
+                onChange={(e) => jump(+e.target.value - 1)}
+              />
+              <span>
+                {index + 1} / {total}
+              </span>
+              <select
+                aria-label="Replay speed"
+                value={speed}
+                onChange={(e) => rate(+e.target.value)}
+              >
+                {[0.5, 1, 2, 4, 8].map((x) => (
+                  <option key={x} value={x}>
+                    {x}×
+                  </option>
+                ))}
+                <option value="0">~1 min</option>
+              </select>
+            </div>
+            <div className="replayFocus">
+              {selected.ban ? <ShieldBan /> : <KeyRound />}
+              <strong>{selected.ban ? "HA ban" : "Login attempt"}</strong>
+              <time dateTime={new Date(selected.time).toISOString()}>
+                {stamp(selected.time)}
+              </time>
+              <span>
+                <MapPin />
+                {position || "Unknown location"}
+                {!located(selected) && " · No map pin"}
+              </span>
+              {!masked && <code>{selected.ip}</code>}
+              <button
+                className="btn"
+                disabled={masked && !!selected.ban}
+                title={
+                  masked && selected.ban
+                    ? "Turn off masking to inspect this ban"
+                    : undefined
+                }
+                onClick={() => {
+                  play(false);
+                  selected.ban
+                    ? mapProps.go(5, { review: selected.ip })
+                    : mapProps.open(selected);
+                }}
+              >
+                {selected.ban ? "View ban" : "View event"}
+              </button>
+            </div>
+            {!masked && selected.ban && (
+              <div className="replayFacts">
+                {[
+                  selected.asn && "AS" + selected.asn,
+                  selected.org,
+                  selected.abuse != null &&
+                    "Abuse confidence " + selected.abuse + "%",
+                  selected.reports != null && selected.reports + " reports",
+                  selected.observed &&
+                    "Reputation checked " + stamp(selected.observed),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </div>
+            )}
+          </>
+        ) : (
+          <p role="status">
+            No dated records in this selection. Review existing bans in
+            Blocklist or choose another date range.
+          </p>
+        )}
+      </div>
+      {selected && (
+        <World
+          {...mapProps}
+          full
+          replay
+          events={visible}
+          start={records[0].time}
+          end={selected.time}
+          open={(e) => jump(records.indexOf(e))}
+        />
+      )}
+      <p>
+        {demo ? "Simulation · " : ""}
+        {mapped} of {total} records have coordinates.{" "}
+        {undated > 0 && undated + " reviewed bans without dates excluded. "}
+        Replay skips idle time and uses saved evidence. A ban marks when HA
+        blocked an IP. It does not establish who made a request or when
+        individual attempts occurred.
+      </p>
+    </section>
+  );
+}

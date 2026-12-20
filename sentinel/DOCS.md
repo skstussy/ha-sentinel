@@ -123,6 +123,16 @@ Only public unicast addresses qualify for lookups. Remote queries disclose the a
 
 [Restart Home Assistant to apply a native ban removal](https://www.home-assistant.io/integrations/http/#ip-filtering-and-banning). The displayed list follows the file and may change before the ban is released from memory. Without the companion, manually remove only the selected entry and restart Home Assistant. Any separate Sentinel proxy block needs **Blocklist → Unblock → Confirm**. Unbanning does not trust an IP, change detection thresholds or remove incident history.
 
+## Historical attack map
+
+Open **Attack Map > Historical replay**. The replay starts with all loaded dates, independent of the Overview period. Choose **Login attempts only** or **HA bans only** to isolate one source. **From** and **Through** include both dates in the browser's local time. **All history** resets both filters.
+
+- Press **Play** to advance in chronological order, skipping idle time. Pause, drag the slider, step one record at a time or restart. Speeds from 0.5x to 8x show each record. **~1 min** groups longer histories into batches for a quick overview. Step through individual records to inspect them.
+- The map accumulates locations up to the selected time. A highlighted circle shows the current login attempt and its severity. A purple diamond marks a reviewed Home Assistant ban at its recorded ban time. Nearby pins cluster around the most recent record. Select a pin or country to jump back to its latest displayed record. **View event** and **View ban** open the underlying details.
+- A ban does not establish the time or number of earlier login attempts. Location, network and reputation reflect the saved lookups and may have changed since the ban. Locations are approximate. A public IP alone cannot identify a device.
+- The snapshot includes up to the latest 25,000 loaded attempts plus dated reviews for public IPs still on the HA ban list. Review bans under **Blocklist** first. Undated reviews are counted separately. Records without coordinates stay on the timeline without a pin. Saved GeoLite2 coordinates take precedence over saved IPinfo coordinates.
+- Incoming records do not move the timeline. Switch to **Event map** and reopen **Historical replay** to reload the snapshot. Playback makes no provider requests and changes no bans, alerts or dashboard counts.
+
 ## Test a provider
 
 1. In live mode, configure any required key in **Settings → Apps → HA Sentinel → Configuration** and restart the app. For example, create a key on the [AbuseIPDB API keys page](https://www.abuseipdb.com/account/api/keys) and enter it in the `abuseipdb` field. Keep credentials out of screenshots, chat and repository files.
@@ -188,7 +198,7 @@ These are REST state-machine entries. They are republished after HA restarts whi
 
 ## Retention and audit
 
-The dashboard refreshes every six seconds. The selected period affects attempts, unique sources, map, timeline and rankings. Daily counts use a rolling 24 hours. Blocked IPs show current policies. The feed shows the latest record per source. The dashboard and searchable history load the latest 25,000 records. A warning appears if this limit is reached. The affected charts and period comparisons then describe that subset. The Reports retained totals, sensor counts, full archive and per-source drill-down use the database. Historical playback uses the selected interval and recorded attempts.
+The dashboard refreshes every six seconds. The selected period affects attempts, unique sources, map, timeline and rankings. Daily counts use a rolling 24 hours. Blocked IPs show current policies. The feed shows the latest record per source. The dashboard and searchable history load the latest 25,000 records. A warning appears if this limit is reached. The affected charts and period comparisons then describe that subset. The Reports retained totals, sensor counts, full archive and per-source drill-down use the database. Event map playback uses the selected interval and recorded attempts. [Historical replay](#historical-attack-map) has its own date filters and includes reviewed bans.
 
 Retention defaults to 90 days. Lowering it permanently removes older events, notes and audit entries. Policies survive event expiration. Reports shows the latest 200 administrative audit entries. JSON exports and the full NDJSON archive may contain sensitive network information. Protect them accordingly. Do not put credentials in notes. The database is local SQLite with WAL. Use encrypted host storage and protected backups. For a cold backup stop the service and copy the entire data directory including any journal files. Restore into an empty data directory with correct ownership and restart. Audit records are local and are not tamper-proof against a host administrator.
 

@@ -20,7 +20,7 @@ import {
   House,
   Globe2,
 } from "lucide-react";
-import { levels, severity, colors } from "../shared.mjs";
+import { levels, severity, colors, located } from "../shared.mjs";
 const project = geoEquirectangular()
   .scale(1000 / (Math.PI * 2))
   .translate([500, 239]);
@@ -61,6 +61,7 @@ export function World({
   expand,
   small = false,
   full = false,
+  replay = false,
   start,
   end,
   p = {},
@@ -104,7 +105,9 @@ export function World({
     const country = filtered.find(
       (e) => (aliases[e.country] || e.country) === name,
     )?.country;
-    if (country && go) go(3, { country, a: start, b: end + 1, level: risk });
+    if (replay && country) open(filtered.find((e) => e.country === country));
+    else if (country && go)
+      go(3, { country, a: start, b: end + 1, level: risk });
   }
 
   const [heat, setHeat] = useState(false),
@@ -130,7 +133,10 @@ export function World({
   useEffect(() => {
     if (pos === 100) play(false);
   }, [pos]);
-  const when = start + ((end - start) * pos) / 100;
+  const when = replay ? end : start + ((end - start) * pos) / 100;
+  const masked = p.mask || p.privacy;
+  const pinColor = (e) =>
+    e.ban ? "var(--banPin)" : colors[levels.indexOf(severity(e.score))];
   const night = useMemo(() => {
     if (!p.night) return null;
     const t = new Date(when),
@@ -156,7 +162,7 @@ export function World({
       if (e.time > when) continue;
       const name = aliases[e.country] || e.country;
       if (e.country) counts[name] = (counts[name] || 0) + 1;
-      if (e.lat == null || e.lon == null) continue;
+      if (!located(e)) continue;
       if (!visible(e.lon, e.lat)) continue;
       const [x, y] = projection([e.lon, e.lat]);
       const g = groups.find((p) => Math.hypot(p.x - x, p.y - y) < 26 / v.k);
@@ -205,19 +211,21 @@ export function World({
         <header>
           <h2>
             <Globe2 />
-            Global Attack Map
+            {replay ? "Historical attack map" : "Global Attack Map"}
           </h2>
           <div className="row">
-            <button
-              className={"switch " + (pos === 100 ? "active" : "")}
-              onClick={() => {
-                setPos(100);
-                play(false);
-              }}
-            >
-              <i />
-              {pos === 100 ? "Live" : "Go live"}
-            </button>
+            {!replay && (
+              <button
+                className={"switch " + (pos === 100 ? "active" : "")}
+                onClick={() => {
+                  setPos(100);
+                  play(false);
+                }}
+              >
+                <i />
+                {pos === 100 ? "Live" : "Go live"}
+              </button>
+            )}
             <button
               title="Country heatmap"
               className={heat ? "on" : ""}
@@ -247,38 +255,42 @@ export function World({
               <option key={x}>{x}</option>
             ))}
           </select>
-          <select
-            aria-label="Map severity"
-            value={risk}
-            onChange={(e) => level(e.target.value)}
-          >
-            <option value="">All severities</option>
-            {levels.map((x) => (
-              <option key={x}>{x}</option>
-            ))}
-          </select>
-          <select
-            aria-label="Map status"
-            value={access}
-            onChange={(e) => block(e.target.value)}
-          >
-            <option value="">All policies</option>
-            <option>Blocked</option>
-            <option>Unblocked</option>
-          </select>
-          <label>
-            Speed
-            <select
-              value={p.speed}
-              onChange={(e) => updateDevice({ speed: +e.target.value })}
-            >
-              {[0.5, 1, 2, 4].map((x) => (
-                <option key={x} value={x}>
-                  {x}×
-                </option>
-              ))}
-            </select>
-          </label>
+          {!replay && (
+            <>
+              <select
+                aria-label="Map severity"
+                value={risk}
+                onChange={(e) => level(e.target.value)}
+              >
+                <option value="">All severities</option>
+                {levels.map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </select>
+              <select
+                aria-label="Map status"
+                value={access}
+                onChange={(e) => block(e.target.value)}
+              >
+                <option value="">All policies</option>
+                <option>Blocked</option>
+                <option>Unblocked</option>
+              </select>
+              <label>
+                Speed
+                <select
+                  value={p.speed}
+                  onChange={(e) => updateDevice({ speed: +e.target.value })}
+                >
+                  {[0.5, 1, 2, 4].map((x) => (
+                    <option key={x} value={x}>
+                      {x}×
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          )}
           <label>
             <input
               type="checkbox"
@@ -407,7 +419,7 @@ export function World({
                   opacity={0.23 + (0.7 * counts[n]) / max}
                 >
                   <title>
-                    {n} · {counts[n]} attempts
+                    {n} · {counts[n]} {replay ? "records" : "attempts"}
                   </title>
                 </path>
               ) : null,
@@ -415,48 +427,59 @@ export function World({
           {showHome &&
             !heat &&
             !small &&
-            points.slice(0, 32).map(({ x, y, e }, i) => {
-              const color = colors[levels.indexOf(severity(e.score))];
-              const d =
-                "M" +
-                x +
-                " " +
-                y +
-                " Q" +
-                (x + home[0]) / 2 +
-                " " +
-                (Math.min(y, home[1]) -
-                  Math.min(165, Math.abs(x - home[0]) * 0.41 + 30)) +
-                " " +
-                home.join(" ");
-              return (
-                <g key={e.ip} fill="none" stroke={color} pointerEvents="none">
-                  <path d={d} strokeWidth={r * 1.4} opacity=".61" />
-                  <path
-                    d={d}
-                    pathLength={100}
-                    strokeWidth={2 * r}
-                    strokeDasharray="6 94"
-                    className="trail"
-                    style={{
-                      animationDelay: -i * 0.57 + "s",
-                      animationDuration: (3 + (i % 4)) / (p.speed || 1) + "s",
-                    }}
-                  />
-                </g>
-              );
-            })}
+            points
+              .filter(({ e }) => !e.ban && (!replay || e === events[0]))
+              .slice(0, 32)
+              .map(({ x, y, e }, i) => {
+                const color = colors[levels.indexOf(severity(e.score))];
+                const d =
+                  "M" +
+                  x +
+                  " " +
+                  y +
+                  " Q" +
+                  (x + home[0]) / 2 +
+                  " " +
+                  (Math.min(y, home[1]) -
+                    Math.min(165, Math.abs(x - home[0]) * 0.41 + 30)) +
+                  " " +
+                  home.join(" ");
+                return (
+                  <g key={e.ip} fill="none" stroke={color} pointerEvents="none">
+                    <path d={d} strokeWidth={r * 1.4} opacity=".61" />
+                    <path
+                      d={d}
+                      pathLength={100}
+                      strokeWidth={2 * r}
+                      strokeDasharray="6 94"
+                      className="trail"
+                      style={{
+                        animationDelay: -i * 0.57 + "s",
+                        animationDuration: (3 + (i % 4)) / (p.speed || 1) + "s",
+                      }}
+                    />
+                  </g>
+                );
+              })}
           {points.map((point) => {
             const { e, x, y, n } = point;
-            const color = colors[levels.indexOf(severity(e.score))];
+            const color = pinColor(e);
             const radius = 4 + Math.min(2, Math.log(n) / 2);
             return (
               <g
-                className="pin"
-                key={e.ip}
+                className={
+                  "pin" +
+                  (e.ban ? " banPin" : "") +
+                  (replay && e === events[0] ? " currentPin" : "")
+                }
+                key={e.id ?? e.ip}
                 tabIndex="0"
                 role="button"
-                aria-label={"Investigate " + e.ip}
+                aria-label={
+                  (e.ban ? "Home Assistant ban" : "Investigate") +
+                  " " +
+                  (masked ? e.country || "source" : e.ip)
+                }
                 onPointerDown={(evt) => evt.stopPropagation()}
                 onPointerEnter={() => tip(point)}
                 onPointerLeave={() => tip(null)}
@@ -471,7 +494,17 @@ export function World({
                   </text>
                 )}
                 <circle r="15" opacity=".12" />
-                <circle className="pulse" r="10" fill="none" stroke={color} />
+                {(!replay || e === events[0]) && (
+                  <circle className="pulse" r="10" fill="none" stroke={color} />
+                )}
+                {e.ban && (
+                  <path
+                    d="M0 -10 L10 0 L0 10 L-10 0Z"
+                    stroke={color}
+                    fill="var(--card)"
+                    strokeWidth="2"
+                  />
+                )}
                 <circle
                   r={radius}
                   style={{ filter: "drop-shadow(0 0 5px " + color + ")" }}
@@ -500,10 +533,10 @@ export function World({
             </g>
           )}
         </svg>
-        {hover && (
+        {hover && (!replay || points.includes(hover)) && (
           <span className="mapTip">
-            {hover.e.city || hover.e.country} · {hover.e.ip} · {hover.n}{" "}
-            attempts in cluster
+            {hover.e.city || hover.e.country} {masked ? "" : " · " + hover.e.ip}{" "}
+            · {hover.n} {replay ? "records" : "attempts"} in cluster
           </span>
         )}
         <div className="zoom">
@@ -523,11 +556,27 @@ export function World({
             <LocateFixed />
           </button>
         </div>
-        {!points.length && <span className="mapTip">No geolocated events</span>}
+        {!points.length && (
+          <span className="mapTip">
+            {replay ? "No pins visible at this step" : "No geolocated events"}
+          </span>
+        )}
       </div>
       {!small && (
         <footer>
           <div className="legend">
+            {replay && (
+              <span>
+                <i
+                  style={{
+                    background: "var(--banPin)",
+                    borderRadius: 0,
+                    transform: "rotate(45deg)",
+                  }}
+                />{" "}
+                HA ban
+              </span>
+            )}
             {levels
               .slice()
               .reverse()
@@ -544,19 +593,21 @@ export function World({
               </span>
             )}
           </div>
-          <button
-            className="play"
-            onClick={() => {
-              if (pos === 100) setPos(0);
-              play(!playing);
-            }}
-          >
-            {playing ? <Pause /> : <Play />}
-            {playing ? "Pause" : "Playback"}
-          </button>
+          {!replay && (
+            <button
+              className="play"
+              onClick={() => {
+                if (pos === 100) setPos(0);
+                play(!playing);
+              }}
+            >
+              {playing ? <Pause /> : <Play />}
+              {playing ? "Pause" : "Playback"}
+            </button>
+          )}
         </footer>
       )}
-      {!small && (pos < 100 || full) && (
+      {!small && !replay && (pos < 100 || full) && (
         <div className="slider">
           <input
             aria-label="Historical playback"

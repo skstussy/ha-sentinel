@@ -12,7 +12,71 @@ import { intelligence } from "../intel.mjs";
 import { database } from "../store.mjs";
 import { banReviews } from "../bans.mjs";
 import { setTimeout as wait } from "node:timers/promises";
-import { confidence, investigationReport, providerNames } from "../shared.mjs";
+import {
+  confidence,
+  investigationReport,
+  providerNames,
+  replayHistory,
+} from "../shared.mjs";
+
+test("history keeps ban timestamps distinct from evidence and attempts", () => {
+  const ip = "8.8.8.8",
+    review = {
+      GeoLite2: {
+        evidence: { cc: "US", lat: 40, lon: -100, asn: 64500, at: 800 },
+      },
+      AbuseIPDB: { evidence: { at: 900, abuse: 0, reports: 0 } },
+    };
+  const ban = { ip, eligible: true, banned: 100, review };
+  const input = [
+    { id: 2, ip, time: 200 },
+    { id: 1, ip, time: 100 },
+  ];
+  const bans = [
+    ban,
+    {
+      ...ban,
+      ip: "1.1.1.1",
+      banned: 99,
+      review: { GeoLite2: { status: "Unavailable" } },
+    },
+    { ...ban, banned: null },
+    { ...ban, eligible: false },
+    { ...ban, review: null },
+  ];
+  const before = structuredClone({ input, bans });
+  const { rows, undated } = replayHistory(input, bans);
+  assert.equal(undated, 1);
+  assert.deepEqual(
+    rows.map((r) => [r.time, !!r.ban]),
+    [
+      [99, true],
+      [100, false],
+      [100, true],
+      [200, false],
+    ],
+  );
+  assert.equal(rows[0].lat, undefined);
+  assert.equal(rows[2].country, "United States");
+  assert.equal(rows[2].observed, 900);
+  assert.equal(rows[2].abuse, 0);
+  const fallback = replayHistory(
+    [],
+    [
+      {
+        ...ban,
+        review: {
+          GeoLite2: { evidence: { lat: 170, lon: 20, asn: 64500 } },
+          IPinfo: { evidence: { lat: 0, lon: 10, cc: "US" } },
+        },
+      },
+    ],
+  ).rows[0];
+  assert.equal(fallback.lat, 0);
+  assert.equal(fallback.asn, 64500);
+  assert.deepEqual({ input, bans }, before);
+  assert.deepEqual(replayHistory([]), { rows: [], undated: 0 });
+});
 
 const fixtures = process.env.TEST_MMDB_DIR;
 test("native ban reviews are opt-in, quota aware, deduplicated and independent of events", async (t) => {

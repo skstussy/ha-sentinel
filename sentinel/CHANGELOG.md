@@ -1,3 +1,9 @@
+# 1.8.0
+
+- Replay recorded login attempts and dated Home Assistant ban reviews on the attack map. Purple diamonds mark bans at their original ban times.
+- Filter by date or source, step through records, adjust playback speed or watch a one-minute overview. Open the selected event or ban to review the saved evidence.
+- Replay uses the existing local data without spending provider quota or changing statistics. Update the Sentinel app to use it. The companion has no functional changes.
+
 # 1.7.0
 
 - Investigate existing Home Assistant bans with optional external checks and separate evidence, including the ban timestamp when available.

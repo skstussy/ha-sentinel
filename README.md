@@ -53,6 +53,12 @@ On first use in live mode, choose **Review existing bans** on Overview or open *
 
 To unblock a verified device, correct its saved password first. For a proxy block, choose **Blocklist → Unblock → Confirm**. For a Home Assistant ban, update the HACS companion to 1.7.0 or later and restart Home Assistant to load it. Go to **Settings → Devices & services → HA Sentinel → Configure**, select the IP and confirm. Restart Home Assistant to apply the change. [Ban investigations and recovery](sentinel/DOCS.md#review-and-remove-bans)
 
+## Replay the attack map
+
+Open **Attack Map > Historical replay** or **Blocklist > Replay on attack map**. Choose a date range, select login attempts, reviewed bans or both, and press **Play**. Drag the slider or step back to inspect a record. For a large selection, choose **~1 min** to see the sequence in batches.
+
+Purple diamonds mark when Home Assistant banned an IP. Circles mark recorded login attempts. The map uses saved evidence and leaves provider quotas, login counts and bans untouched. [Coverage and controls](sentinel/DOCS.md#historical-attack-map)
+
 ## Test a provider
 
 Open the live app and go to **Settings → Intelligence providers**. Enable the provider you want to use, save changes, then select **Test Provider** on its row. For services that need a key, enter it in the HA app configuration and restart Sentinel first. Enabling a remote provider also permits lookups for future public source IPs.

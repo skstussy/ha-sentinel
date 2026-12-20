@@ -36,6 +36,7 @@ import {
 } from "./Intelligence";
 import { providerNames, providerTestIP } from "../shared.mjs";
 import { World } from "./Map";
+import { Replay } from "./Replay";
 import { BanReview } from "./BanReview";
 import {
   Metrics,
@@ -304,6 +305,7 @@ function App() {
       </main>
     );
   const { all, config, policy, demo, health, audit } = state;
+  const replaying = page === 2 && filter.replay;
   const midnight = new Date(state.now).setHours(0, 0, 0, 0);
   const end =
     range === -1
@@ -472,7 +474,7 @@ function App() {
               page,
             }}
           />
-          {[0, 2, 8].includes(page) && (
+          {!replaying && [0, 2, 8].includes(page) && (
             <div className="range">
               <CalendarDays />
               <Select
@@ -547,7 +549,7 @@ function App() {
             </section>
           )}
         </div>
-        {range === -2 && [0, 2, 8].includes(page) && (
+        {!replaying && range === -2 && [0, 2, 8].includes(page) && (
           <Period a={a} b={b} set={dates} />
         )}
         {err && (
@@ -621,13 +623,32 @@ function App() {
         )}{" "}
         {page === 2 && (
           <>
-            <World {...mapProps} full />
-            <p>
-              Approximate network origins only. Drag to pan, double-click to
-              zoom or select a cluster to investigate its latest event.{" "}
-              {events.filter((e) => e.lat == null).length} attempts have no
-              coordinates.
-            </p>
+            <div className="mapMode" role="group" aria-label="Attack map mode">
+              <button aria-pressed={!replaying} onClick={() => go(2)}>
+                <Radio />
+                Event map
+              </button>
+              <button
+                aria-pressed={!!replaying}
+                onClick={() => go(2, { replay: true })}
+              >
+                <History />
+                Historical replay
+              </button>
+            </div>
+            {replaying ? (
+              <Replay {...{ all, bans: state.bans, mapProps, demo }} />
+            ) : (
+              <>
+                <World {...mapProps} full />
+                <p>
+                  Approximate network origins only. Drag to pan, double-click to
+                  zoom or select a cluster to investigate its latest event.{" "}
+                  {events.filter((e) => e.lat == null).length} attempts have no
+                  coordinates.
+                </p>
+              </>
+            )}
           </>
         )}
         {page === 10 && <Incidents {...{ state, action, open, go }} />}
@@ -683,6 +704,7 @@ function App() {
         {page === 5 && !demo && (
           <BanReview
             bans={state.bans}
+            initialIp={filter.review}
             {...{ config, action, go }}
             ingress={health.session === "Ingress"}
             masked={p.mask || p.privacy}

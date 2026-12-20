@@ -239,6 +239,35 @@ test("local IP investigation, diagnostics and private report", async ({
     await expect(p.locator(".unban[open]")).toContainText(
       "Restart Home Assistant",
     );
+    await p.getByText("Replay on attack map").click();
+    await expect(p.locator(".replayFocus")).toContainText("HA ban");
+    await expect(p.locator(".replayFocus time")).toHaveAttribute(
+      "datetime",
+      "2025-02-01T01:02:03.000Z",
+    );
+    await expect(p.locator(".banPin.currentPin")).toHaveCount(1);
+    await expect(p.locator(".replayFacts")).toContainText("AS29518");
+    await p.getByTitle("Next record").click();
+    await expect(p.locator(".replayFocus")).toContainText("Login attempt");
+    await p.getByTitle("Previous record").click();
+    await p.getByLabel("Replay source").selectOption("attempts");
+    await expect(p.locator(".banPin")).toHaveCount(0);
+    await expect(p.locator(".replayFocus")).toContainText("Login attempt");
+    await p.getByLabel("Replay source").selectOption("bans");
+    await expect(
+      p.getByRole("button", { name: "Play", exact: true }),
+    ).toBeDisabled();
+    await p.getByTitle("Screenshot privacy").click();
+    await expect(p.locator(".replay")).not.toContainText(event.ip);
+    await expect(p.locator(".banPin")).not.toHaveAttribute(
+      "aria-label",
+      new RegExp(event.ip),
+    );
+    await p.getByTitle("Screenshot privacy").click();
+    await p.getByText("View ban", { exact: true }).click();
+    await expect(
+      p.locator(".banReview details[open] .banEvidence"),
+    ).toContainText("AS29518");
     expect(readFileSync(bans, "utf8")).toBe(contents);
     expect(app.store.sensors().failed_logins).toBe(1);
     await p.locator("nav").getByText("Overview").click();
@@ -292,6 +321,48 @@ test("drill down, notes, confirmation, temporary block and rollback", async ({
   expect((await file).suggestedFilename()).toMatch(/incident/);
   await panel.getByText("View activity").click();
   await expect(p.locator("table tbody tr").first()).toBeVisible();
+});
+test("historical replay, pause, seek, dates and mobile layout", async ({
+  page: p,
+}) => {
+  await p.getByTitle("Expand map").click();
+  await p
+    .getByRole("button", { name: "Historical replay", exact: true })
+    .click();
+  const slider = p.getByLabel("Replay position");
+  await expect(slider).toHaveValue("1");
+  await p.getByLabel("Replay speed").selectOption("4");
+  await p.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(slider).not.toHaveValue("1");
+  await p.getByRole("button", { name: "Pause", exact: true }).click();
+  await p.getByLabel("Replay speed").selectOption("0");
+  await p.getByRole("button", { name: "Play", exact: true }).click();
+  await expect
+    .poll(async () => Number(await slider.inputValue()))
+    .toBeGreaterThan(10);
+  await p.getByRole("button", { name: "Pause", exact: true }).click();
+  await slider.press("End");
+  await expect(
+    p.getByRole("button", { name: "Replay", exact: true }),
+  ).toBeVisible();
+  await p.getByTitle("Restart replay").click();
+  await expect(slider).toHaveValue("1");
+  await p.getByLabel("Replay source").selectOption("bans");
+  await expect(p.locator(".replay")).toContainText("No dated records");
+  await p.getByText("All history", { exact: true }).click();
+  const start = await p.locator(".period input").first().inputValue();
+  await p.locator(".period input").last().fill(start);
+  await expect(slider).toHaveValue("1");
+  await p.getByText("View event", { exact: true }).click();
+  await expect(p.locator(".panel")).toBeVisible();
+  await p.keyboard.press("Escape");
+  await p.setViewportSize({ width: 390, height: 844 });
+  await expect(slider).toBeVisible();
+  expect(
+    await p.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+  ).toBeLessThanOrEqual(1);
+  await p.getByRole("button", { name: "Event map", exact: true }).click();
+  await expect(p.getByLabel("Historical playback")).toBeVisible();
 });
 test("map playback, zoom, marker, ranking, table filters and chart", async ({
   page: p,

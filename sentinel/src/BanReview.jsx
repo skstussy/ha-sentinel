@@ -35,10 +35,18 @@ function Evidence({ review }) {
   });
 }
 
-export function BanReview({ bans, config, action, go, ingress, masked }) {
+export function BanReview({
+  bans,
+  config,
+  action,
+  go,
+  ingress,
+  masked,
+  initialIp,
+}) {
   const [remote, select] = useState([]);
   const [busy, setBusy] = useState(false);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initialIp || "");
   if (!bans?.items.length) return null;
   const enabled = config.providers;
   const selected = enabled.filter(
@@ -66,7 +74,16 @@ export function BanReview({ bans, config, action, go, ingress, masked }) {
   }
   return (
     <section className="card padded banReview">
-      <h2>Home Assistant bans</h2>
+      <div className="row">
+        <h2>Home Assistant bans</h2>
+        {bans.items.some(
+          (item) => item.eligible && item.banned != null && item.review,
+        ) && (
+          <button className="btn" onClick={() => go(2, { replay: true })}>
+            Replay on attack map
+          </button>
+        )}
+      </div>
       <p>
         {bans.items.length} listed · {eligible} public · {reviewed} checked
       </p>
@@ -144,7 +161,7 @@ export function BanReview({ bans, config, action, go, ingress, masked }) {
         />
       )}
       {items.map(({ ip, banned, eligible, review }) => (
-        <details key={ip}>
+        <details key={ip} open={ip === initialIp || undefined}>
           <summary>
             <Mask>{ip}</Mask> · Banned{" "}
             {banned == null ? "at an unknown time" : date(banned)}

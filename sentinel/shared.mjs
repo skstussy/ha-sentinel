@@ -35,6 +35,59 @@ export const providerNames = [
   "Reverse DNS",
 ];
 
+export const located = (e) =>
+  Number.isFinite(e?.lat) &&
+  Number.isFinite(e.lon) &&
+  Math.abs(e.lat) <= 90 &&
+  Math.abs(e.lon) <= 180;
+
+// A ban is a separate observation. Never infer an attempt or use the lookup date as its time.
+export function replayHistory(events, items = []) {
+  const countries = new Intl.DisplayNames("en", { type: "region" });
+  const rows = events.filter((e) => Number.isFinite(e.time));
+  let undated = 0;
+  for (const { ip, banned, eligible, review } of items) {
+    if (!eligible || !review) continue;
+    if (!Number.isFinite(banned)) {
+      undated++;
+      continue;
+    }
+    const local = review.GeoLite2?.evidence;
+    const remote = review.IPinfo?.evidence;
+    const geo = located(local)
+      ? local
+      : located(remote)
+        ? remote
+        : local || remote;
+    const intel = review.AbuseIPDB?.evidence;
+    const cc =
+      geo?.cc || Object.values(review).find((r) => r.evidence?.cc)?.evidence.cc;
+    rows.push({
+      id: "ban-" + ip,
+      ban: true,
+      ip,
+      time: banned,
+      cc,
+      country: /^[A-Z]{2}$/.test(cc) ? countries.of(cc) : undefined,
+      lat: geo?.lat,
+      lon: geo?.lon,
+      city: geo?.city,
+      asn: local?.asn || remote?.asn,
+      org: local?.org || remote?.org,
+      abuse: intel?.abuse,
+      reports: intel?.reports,
+      observed: intel?.at,
+    });
+  }
+  rows.sort(
+    (a, b) =>
+      a.time - b.time ||
+      Number(!!a.ban) - Number(!!b.ban) ||
+      (a.ban ? a.ip.localeCompare(b.ip) : a.id - b.id),
+  );
+  return { rows, undated };
+}
+
 // Compare only fields for which two or more providers offer comparable evidence.
 export function confidence(observations = {}) {
   const rows = Object.values(observations);
