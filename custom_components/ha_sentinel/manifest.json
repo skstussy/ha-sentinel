@@ -1,6 +1,7 @@
 {
  "domain":"ha_sentinel",
  "name":"HA Sentinel",
+ "categories":["security_safety"],
  "codeowners":["@skstussy"],
  "config_flow":true,
  "dependencies":["frontend","http"],
