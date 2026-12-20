@@ -1,5 +1,5 @@
 import { chromium } from "@playwright/test";
-import { readFileSync, writeFileSync, copyFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { geoEquirectangular, geoPath } from "d3-geo";
 import { feature } from "topojson-client";
 const geo = JSON.parse(
@@ -21,16 +21,16 @@ const browser = await chromium.launch({
   channel: process.env.BROWSER_CHANNEL || undefined,
 });
 const page = await browser.newPage();
-for (const size of [128, 256]) {
+for (const size of [128, 256, 512]) {
   await page.setViewportSize({ width: size, height: size });
   await page.setContent(
     "<style>body{margin:0} svg{width:100%}</style>" +
       readFileSync("public/shield.svg"),
   );
   await page.screenshot({
-    path: dest + "brand/icon" + (size === 256 ? "@2x" : "") + ".png",
+    path: size === 128 ? "icon.png" : dest + "brand/icon" + (size === 512 ? "@2x" : "") + ".png",
     omitBackground: true,
   });
 }
-copyFileSync(dest + "brand/icon.png", "icon.png");
+
 await browser.close();
