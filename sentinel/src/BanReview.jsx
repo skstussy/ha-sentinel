@@ -123,7 +123,8 @@ export function BanReview({
   const [search, setSearch] = useState(initialIp || "");
   if (!bans?.items.length) return null;
   const enabled = config.providers.filter(
-    (p) => p === "GeoLite2" || config.osintMode === "active",
+    (p) =>
+      p !== "ExoneraTor" && (p === "GeoLite2" || config.osintMode === "active"),
   );
   const selected = enabled.filter(
     (name) => name === "GeoLite2" || remote.includes(name),
@@ -174,8 +175,8 @@ export function BanReview({
             <fieldset>
               <legend>Optional external checks</legend>
               <p>
-                Selected services receive the public IPs. Tor downloads a list.
-                Saved limits and caching apply.
+                Tor and X4BNet download shared lists. Other external services
+                receive the public IPs. Saved limits and caching apply.
               </p>
               {enabled
                 .filter((n) => n !== "GeoLite2")

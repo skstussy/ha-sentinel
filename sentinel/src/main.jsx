@@ -47,6 +47,7 @@ import {
   Ranking,
   Flag,
   SourceEvidence,
+  EvidenceProvider,
   Badge,
   Empty,
   Select,
@@ -475,7 +476,9 @@ function App() {
           </button>
         </div>
       </aside>
-      <main>
+      <EvidenceProvider
+        signals={p.mask || p.privacy || wall ? undefined : state.manualSignals}
+      >
         <div className="toolbar">
           <button
             className="mobile"
@@ -888,7 +891,7 @@ function App() {
             {!audit.length && <Empty>No actions recorded</Empty>}
           </section>
         )}
-      </main>
+      </EvidenceProvider>
       {current && (
         <Investigation
           key={current.id}
@@ -1875,9 +1878,12 @@ function SettingsForm({ page, config, health, demo, action, usage }) {
             controls.
           </p>
           <p>
-            GeoLite2 works offline. Tor downloads an exit list. Other enabled
-            services can receive the source address, including DNS resolvers for
-            reverse DNS. Enable only services you trust.
+            GeoLite2 works offline. Tor and X4BNet download shared lists without
+            sending source IPs. ExoneraTor receives one public IP and UTC date
+            only on a confirmed history check or provider test. ProxyCheck and
+            ipapi.is receive each public IP checked. Other enabled services can
+            receive the source address, including DNS resolvers for reverse DNS.
+            Enable only services you trust.
           </p>
           <p>
             Enable a provider and save before testing. Tests use{" "}
@@ -1903,6 +1909,7 @@ function SettingsForm({ page, config, health, demo, action, usage }) {
             />
           ))}
           <RateSettings
+            config={c}
             hours={c.cacheHours}
             limits={c.quotas}
             {...{ usage, change, demo }}

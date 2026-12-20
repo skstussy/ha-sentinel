@@ -1,0 +1,217 @@
+import ipaddr from "ipaddr.js";
+import { ip, external } from "./security.mjs";
+import { day, utcDay } from "./shared.mjs";
+
+const bool = (value) => (typeof value === "boolean" ? value : undefined);
+function signals(data) {
+  if (
+    ![data.vpn, data.proxy, data.tor, data.relay].some(
+      (v) => typeof v === "boolean",
+    )
+  )
+    throw Error("Missing detection flags");
+  if (
+    typeof data.privacyService !== "string" ||
+    !(data.vpn || data.proxy || data.relay)
+  )
+    delete data.privacyService;
+  return data;
+}
+
+export async function proxyCheck(address, key, request) {
+  const url = new URL(
+    "https://proxycheck.io/v3/" + encodeURIComponent(address),
+  );
+  if (key) url.searchParams.set("key", key);
+  const response = await request(url.href);
+  if (response.status === "denied") throw Error("HTTP 403");
+  if (!["ok", "warning"].includes(response.status))
+    throw Error("Invalid lookup");
+  const result = Object.entries(response).find(
+    ([name]) => ip(name) === address,
+  )?.[1];
+  const d = result?.detections;
+  if (!d) throw Error("Missing detections");
+  return signals({
+    vpn: bool(d.vpn),
+    proxy: bool(d.proxy),
+    tor: bool(d.tor),
+    cloud: bool(d.hosting),
+    anonymous: bool(d.anonymous),
+    privacyService: result.operator?.name,
+  });
+}
+
+export async function ipapi(address, key, request) {
+  const d = await request(
+    "https://api.ipapi.is/?q=" + encodeURIComponent(address),
+    { Authorization: "Bearer " + key },
+  );
+  if (d.error || ip(d.ip) !== address) throw Error("Invalid lookup");
+  const relay = d.egress_service?.type === "privacy_relay";
+  const vpn =
+    bool(d.is_vpn) ??
+    (d.is_vpn === 1 || d.is_vpn === "true" || d.is_vpn?.is_vpn === true
+      ? true
+      : undefined);
+  return signals({
+    vpn,
+    proxy: bool(d.is_proxy),
+    tor: bool(d.is_tor),
+    cloud: bool(d.is_datacenter),
+    mobile: bool(d.is_mobile),
+    relay: relay || undefined,
+    privacyService: vpn
+      ? d.vpn?.service
+      : relay
+        ? d.egress_service.provider
+        : undefined,
+  });
+}
+
+export function historicalDays(rows, ban, now = Date.now()) {
+  // Tor Metrics needs completed days. Never substitute the review or import date.
+  const cutoff = utcDay(now - 2 * day);
+  const dates = new Map();
+  for (const { time } of rows) {
+    const date = utcDay(time);
+    if (date && date <= cutoff) dates.set(date, "Event");
+  }
+  const date = utcDay(ban?.banned);
+  if (date && date <= cutoff)
+    dates.set(date, dates.has(date) ? "Event and ban" : "Ban");
+  return [...dates]
+    .sort(([a], [b]) => b.localeCompare(a))
+    .map(([date, source]) => ({ date, source }));
+}
+
+export async function exonerator(address, date, request) {
+  const url = new URL("https://metrics.torproject.org/exonerator.html");
+  url.search = new URLSearchParams({
+    ip: address,
+    timestamp: date,
+    lang: "en",
+  });
+  const html = await request(url.href, {}, true);
+  // Require the English result summary to identify this exact IP and date.
+  // An unavailable database, incomplete answer or format change is never a negative.
+  const text = html
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/\s+/g, " ");
+  const m = text.match(
+    /Result is (negative|positive) (We did not find|We found one or more Tor relays on) IP address \[?([a-fA-F0-9:.]+)\]? on or within a day of (\d{4}-\d\d-\d\d)/,
+  );
+  if (
+    !m ||
+    ip(m[3]) !== address ||
+    m[4] !== date ||
+    (m[1] === "negative") !== (m[2] === "We did not find")
+  )
+    throw Error("Unverified historical response");
+  if (m[1] === "negative") return { historyDate: date, historicalRelay: false };
+  const rows = html.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi) || [];
+  const permissions = rows
+    .map((row) =>
+      [...row.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map((m) =>
+        m[1].replace(/<[^>]*>/g, "").trim(),
+      ),
+    )
+    .filter((c) => c.length === 5 && /^\d{4}-\d\d-\d\d /.test(c[0]))
+    .map((c) => c[4]);
+  const historicalExit = permissions.includes("Yes")
+    ? true
+    : permissions.length && permissions.every((v) => v === "No")
+      ? false
+      : undefined;
+  return { historyDate: date, historicalRelay: true, historicalExit };
+}
+
+// Download only the VPN ranges, never the combined hosting list. Parse once per family.
+export function vpnLists(db) {
+  const lists = new Map(),
+    pending = new Map();
+  db?.exec(
+    "CREATE TABLE IF NOT EXISTS vpn_lists(family TEXT PRIMARY KEY,observed INTEGER NOT NULL,body TEXT NOT NULL)",
+  );
+  function parse(family, raw, at) {
+    const lines = raw.trim().split(/\s+/);
+    if (!raw.trim() || lines.length > 60000) throw Error("Invalid list");
+    const ranges = lines.map((line) => {
+      const [net, n] = ipaddr.parseCIDR(line);
+      if (
+        net.kind() !== family ||
+        n < (family === "ipv4" ? 8 : 16) ||
+        !external(net.toString())
+      )
+        throw Error("Invalid network");
+      return [net, n];
+    });
+    return { at, ranges };
+  }
+  function read(family) {
+    if (!lists.has(family) && db?.isOpen) {
+      const row = db
+        .prepare("SELECT observed,body FROM vpn_lists WHERE family=?")
+        .get(family);
+      if (row && row.observed + day > Date.now())
+        lists.set(family, parse(family, row.body, row.observed));
+    }
+    const list = lists.get(family);
+    if (list?.at <= Date.now() && list.at + day > Date.now()) return list;
+  }
+  async function update(family, request) {
+    const raw = await request(
+      "https://raw.githubusercontent.com/X4BNet/lists_vpn/main/output/vpn/" +
+        family +
+        ".txt",
+      {},
+      true,
+    );
+    const list = parse(family, raw, Date.now());
+    if (db?.isOpen)
+      db.prepare("INSERT OR REPLACE INTO vpn_lists VALUES(?,?,?)").run(
+        family,
+        list.at,
+        raw.trim(),
+      );
+    lists.set(family, list);
+    return list;
+  }
+  return async (address, request) => {
+    const target = ipaddr.process(address),
+      family = target.kind();
+    let list = read(family),
+      status = "Cached";
+    if (!list) {
+      if (!request) return { status: "Not cached" };
+      if (!pending.has(family)) {
+        pending.set(
+          family,
+          update(family, request).finally(() => pending.delete(family)),
+        );
+        status = "Checked";
+      }
+      list = await pending.get(family);
+    }
+    return {
+      at: list.at,
+      until: list.at + day,
+      status,
+      data: { vpn: list.ranges.some(([net, n]) => target.match(net, n)) },
+    };
+  };
+}
+
+export function lifetime(p, data, config) {
+  if (p === "Tor") return 3600000;
+  if (p === "X4BNet") return day;
+  if (p === "ProxyCheck")
+    return (
+      60000 *
+      (data.vpn || data.proxy || data.tor || data.anonymous
+        ? (config?.proxyMinutes ?? 15)
+        : (config?.cleanMinutes ?? 60))
+    );
+  return (config?.cacheHours ?? 24) * 3600000;
+}

@@ -108,7 +108,7 @@ test("provider buttons use saved settings and cache without recording failures",
   };
   await p.locator("nav").getByText("Settings").click();
   const buttons = p.getByRole("button", { name: /^Test Provider/ });
-  await expect(buttons).toHaveCount(9);
+  await expect(buttons).toHaveCount(13);
   await expect(p.locator(".providerRow button:enabled")).toHaveCount(0);
   const result = await p.request.post("/api/action", {
     headers: { "X-Sentinel": "1" },
@@ -252,6 +252,16 @@ test("bulk investigations, privacy, trends, filtered links and local comparison"
     await once(server, "listening");
     globalThis.fetch = async (url) => {
       calls++;
+      if (new URL(url).hostname === "metrics.torproject.org") {
+        const u = new URL(url);
+        return new Response(
+          "Result is negative We did not find IP address " +
+            u.searchParams.get("ip") +
+            " on or within a day of " +
+            u.searchParams.get("timestamp") +
+            ".",
+        );
+      }
       if (new URL(url).hostname === "api.ipinfo.io")
         return Response.json({
           anonymous: {
@@ -287,6 +297,10 @@ test("bulk investigations, privacy, trends, filtered links and local comparison"
         AbuseIPDB: { at: Date.now() - 5 * 86400000, abuse: 32, reports: 12 },
       });
     }
+    const at = Date.now() - 4 * 86400000;
+    app.store.db
+      .prepare("UPDATE events SET time=?,data=json_set(data,'$.time',?)")
+      .run(at, at);
     const before = app.store.sensors();
     await p.goto("http://127.0.0.1:" + server.address().port);
     await p.getByPlaceholder("Administrator password").fill(env.ADMIN_PASSWORD);
@@ -294,6 +308,8 @@ test("bulk investigations, privacy, trends, filtered links and local comparison"
     await p.locator("nav").getByText("Settings").click();
     await p.getByLabel("Investigation mode").selectOption("active");
     await p.getByLabel("Use IPinfo Plus").check();
+    await p.getByRole("checkbox", { name: "ExoneraTor", exact: true }).check();
+    await p.getByLabel("ProxyCheck · anonymous cache").fill("8");
     await p.getByLabel("Warn when evidence").fill("48");
     for (const name of ["IPinfo", "AbuseIPDB"])
       await p.getByRole("checkbox", { name, exact: true }).check();
@@ -335,9 +351,20 @@ test("bulk investigations, privacy, trends, filtered links and local comparison"
     expect(
       await p.evaluate(() => document.documentElement.scrollWidth - innerWidth),
     ).toBeLessThanOrEqual(1);
+    expect(app.store.config.proxyMinutes).toBe(8);
+    await expect(p.getByText("Bulk · ExoneraTor")).toHaveCount(0);
+    await expect(p.getByLabel("Search date (UTC)")).toHaveValue(
+      new Date(at).toISOString().slice(0, 10),
+    );
+    expect(calls).toBe(4);
+    p.once("dialog", (d) => d.accept());
+    await p.getByText("Check ExoneraTor", { exact: true }).click();
+    await expect(
+      tools.locator(".evidenceLine").filter({ hasText: "ExoneraTor" }),
+    ).toContainText("No relay found");
     await p.getByTitle("Screenshot privacy").click();
     await expect(tools).toHaveCount(0);
-    expect(calls).toBe(4);
+    expect(calls).toBe(5);
     expect(app.store.sensors()).toEqual(before);
   } finally {
     globalThis.fetch = original;
@@ -1111,4 +1138,37 @@ test("IP Tools local checks, address validation, privacy, mobile and redacted ex
     data: { ip: "192.0.2.1" },
   });
   expect(denied.status()).toBe(403);
+});
+
+test("anonymity votes and service names expand in the command view, case and replay", async ({
+  page: p,
+}) => {
+  const at = Date.UTC(2025, 0, 1);
+  await loadReviews(p, 1, ([item]) => {
+    item.review.ProxyCheck = {
+      evidence: { at, vpn: true, proxy: false, privacyService: "Example VPN" },
+    };
+    item.review["ipapi.is"] = { evidence: { at, vpn: true, proxy: true } };
+  });
+  const check = async (area) => {
+    const score = area.locator(".signalScore");
+    await expect(score.locator("summary")).toContainText("VPN · Confirmed");
+    await expect(score.locator("summary")).toContainText("Proxy · Conflicting");
+    await score.locator("summary").click();
+    await expect(score.locator(".signalGrid")).toContainText("2 of 2 positive");
+    await expect(area).toContainText("Example VPN");
+  };
+  await p.locator("#command-review-rows button").click();
+  const dialog = p.getByRole("dialog", { name: "Source inspection" });
+  await check(dialog);
+  await dialog.getByText("Open case file").click();
+  await check(p.locator(".caseGrid article"));
+  await p.locator("nav").getByText("Overview").click();
+  await p.getByTitle("Expand map").click();
+  await p
+    .getByRole("button", { name: "Historical replay", exact: true })
+    .click();
+  await check(p.locator(".replay"));
+  await p.getByTitle("Screenshot privacy").click();
+  await expect(p.locator(".replay")).not.toContainText("Example VPN");
 });

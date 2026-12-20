@@ -10,7 +10,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { Registry, Verdicts, EvidenceAge } from "./Centre";
-import { networkEvidence, signalLabels } from "../shared.mjs";
+import { networkEvidence, signalLabels, signalConfidence } from "../shared.mjs";
 import { SourceEvidence } from "./ui";
 import { canonical } from "./insights.mjs";
 
@@ -27,6 +27,71 @@ function privacyStatus(rows, key) {
         ? "No signal"
         : "Unknown";
 }
+function TorHistory({ state, r, busy, enqueue }) {
+  const [selected, select] = useState("");
+  const days = r.historicalDays || [];
+  const date = days.find((d) => d.date === selected)?.date || days[0]?.date;
+  if (
+    state.demo ||
+    r.kind !== "public" ||
+    !state.config.providers.includes("ExoneraTor")
+  )
+    return null;
+  const active =
+    state.config.osintMode === "active" && !state.usage?.ExoneraTor?.disabled;
+  return (
+    <section className="card opsCard stack2">
+      <h2>
+        <History /> Historical Tor check
+      </h2>
+      <p>
+        ExoneraTor checks for relays within one day of a retained UTC date. A
+        relay match cannot establish who connected or whether they used Tor.
+      </p>
+      {!date ? (
+        <small>No event or ban date at least two UTC days old.</small>
+      ) : (
+        <>
+          <label>
+            Search date (UTC){" "}
+            <select value={date} onChange={(e) => select(e.target.value)}>
+              {days.map((d) => (
+                <option key={d.date} value={d.date}>
+                  {d.date} · {d.source}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            className="btn"
+            disabled={busy || !active}
+            onClick={() => {
+              if (
+                window.confirm(
+                  "Send " +
+                    r.ip +
+                    " and " +
+                    date +
+                    " UTC to Tor Metrics if uncached? The historical result stays on the timeline until cleared.",
+                )
+              )
+                enqueue(["ExoneraTor"], date);
+            }}
+          >
+            Check ExoneraTor
+          </button>
+          {!active && (
+            <small>Requires Active OSINT and an unpaused quota.</small>
+          )}
+          <small>
+            See the investigation queue for progress and the reputation timeline
+            for saved results.
+          </small>
+        </>
+      )}
+    </section>
+  );
+}
 function Privacy({ r, state }) {
   const rows = networkEvidence(r);
   const providers = Object.entries(r.observations).filter(
@@ -42,17 +107,23 @@ function Privacy({ r, state }) {
       <div className="privacyMatrix">
         {["vpn", "proxy", "residentialProxy", "relay", "tor", "hosting"].map(
           (k) => {
-            const status = privacyStatus(rows, k);
+            const status = privacyStatus(rows, k),
+              score = signalConfidence(rows, k);
             return (
               <div key={k} data-signal={status}>
                 <small>{signalLabels[k]}</small>
                 <strong>{status}</strong>
+                {!!score.yes && (
+                  <small>
+                    {score.label} · {score.yes}/{score.total} positive
+                  </small>
+                )}
               </div>
             );
           },
         )}
       </div>
-      <SourceEvidence detail record={r} />
+      <SourceEvidence saved={false} detail record={r} />
       {providers.map(([name, d]) => (
         <div key={name} className="toolService">
           <b>
@@ -191,7 +262,8 @@ function Bulk({ state, api, onQueue, busy }) {
   ];
   const selected = ips.filter((a) => pool.includes(a));
   const enabled = state.config.providers.filter(
-    (p) => p !== "GeoLite2" && !state.usage?.[p]?.disabled,
+    (p) =>
+      p !== "GeoLite2" && p !== "ExoneraTor" && !state.usage?.[p]?.disabled,
   );
   const chosen = providers.filter((p) => enabled.includes(p));
   const visible = pool.filter((a) => a.includes(filter.trim())).slice(0, 100);
@@ -202,7 +274,7 @@ function Bulk({ state, api, onQueue, busy }) {
           selected.length +
           " public sources with " +
           chosen.join(", ") +
-          "? Selected providers may receive these addresses. Tor uses a shared list. Checks resume after quota resets while the app runs. Verdicts stay until cleared.",
+          "? Selected providers may receive these addresses. Tor and X4BNet use shared lists. Checks resume after quota resets while the app runs. Verdicts stay until cleared.",
       )
     )
       return;
@@ -295,7 +367,7 @@ function Bulk({ state, api, onQueue, busy }) {
               ? "Waiting until " + date(state.usage[p].until)
               : state.config.quotas[p].minute + " requests/minute"}{" "}
             ·{" "}
-            {p === "Tor"
+            {["Tor", "X4BNet"].includes(p)
               ? "shared list"
               : p === "RDAP"
                 ? "up to two requests per IP"
@@ -319,7 +391,9 @@ function Bulk({ state, api, onQueue, busy }) {
 }
 function Providers({ result, state, enqueue, busy }) {
   const [selected, pick] = useState([]);
-  const enabled = state.config.providers.filter((p) => p !== "GeoLite2");
+  const enabled = state.config.providers.filter(
+    (p) => p !== "GeoLite2" && p !== "ExoneraTor",
+  );
   const allow =
     !state.demo &&
     result.kind === "public" &&
@@ -388,8 +462,10 @@ function Providers({ result, state, enqueue, busy }) {
                       : state.usage?.[name]
                         ? Math.max(
                             0,
-                            state.config.quotas[name].day -
-                              state.usage[name].used.day,
+                            (
+                              state.usage[name].limits ||
+                              state.config.quotas[name]
+                            ).day - state.usage[name].used.day,
                           ) + " requests left in 24-hour budget"
                         : ""}
                 </small>
@@ -421,9 +497,9 @@ function Providers({ result, state, enqueue, busy }) {
       {allow && enabled.length > 0 && (
         <>
           <small>
-            Only checked providers can receive this IP. Tor downloads a shared
-            list. RDAP can use two requests. Cached results are reused. Sentinel
-            keeps the IP, provider, time and reputation verdicts in
+            Only checked providers can receive this IP. Tor and X4BNet download
+            shared lists. RDAP can use two requests. Cached results are reused.
+            Sentinel keeps the IP, provider, time and reputation verdicts in
             Investigation Centre until you clear them.
           </small>
           <button
@@ -436,7 +512,7 @@ function Providers({ result, state, enqueue, busy }) {
                     result.ip +
                     " with " +
                     chosen.join(", ") +
-                    "? Selected services can receive this public IP. Tor uses a shared list. Reputation verdicts stay on this system until you clear them.",
+                    "? Selected services can receive this public IP. Tor and X4BNet use shared lists. Reputation verdicts stay on this system until you clear them.",
                 )
               )
                 enqueue(chosen);
@@ -495,6 +571,7 @@ function Queue({ jobs, cancel, select }) {
           <div className="opsHead">
             <button className="link" onClick={() => select(job.ip)}>
               {job.ip}
+              {job.date && " · " + job.date + " UTC"}
             </button>
             <small>
               {job.phase} · {job.done}/{job.providers.length}
@@ -594,7 +671,7 @@ export function IPTools({ initial, masked, state, api, go, action, download }) {
       clearTimeout(timer);
     };
   }, [current, masked]);
-  async function enqueue(providers) {
+  async function enqueue(providers, date) {
     if (!result) return;
     const view = serial.current;
     wait(true);
@@ -602,6 +679,7 @@ export function IPTools({ initial, masked, state, api, go, action, download }) {
     try {
       const { job } = await api("tools", {
         ip: result.ip,
+        date,
         providers,
         confirmed: true,
       });
@@ -802,6 +880,13 @@ export function IPTools({ initial, masked, state, api, go, action, download }) {
                 </div>
               </section>
               <Privacy r={r} state={state} />
+              <TorHistory
+                key={r.ip}
+                state={state}
+                r={r}
+                busy={busy || !!current}
+                enqueue={enqueue}
+              />
               <Compare r={r} api={api} download={download} />
               <section className="card opsCard stack2">
                 <h2>

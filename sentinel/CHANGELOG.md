@@ -1,3 +1,12 @@
+# 2.0.4
+
+- Check IPv4 and IPv6 addresses locally against shared X4BNet VPN ranges. Optionally add ProxyCheck and ipapi.is for VPN, proxy, Tor and service names.
+- Expand anonymity summaries in Command Center, Investigation Centre and historical replay. Compare explicit provider votes and inspect saved IP Tools checks separately from the original evidence.
+- Use ExoneraTor in IP Tools for a retained event or ban date. Confirm each historical lookup. Historical relay and exit permission results stay separate from the current Tor list.
+- Adjust rolling budgets and cache lifetimes in Settings. Test Provider and manual, automatic and queued checks share quotas, caches and upstream cooldowns.
+
+Back up Sentinel first. Update the app and HACS companion separately, restart Home Assistant for the companion and verify System Health. All four providers start disabled. See the [setup and privacy guide](https://github.com/skstussy/ha-sentinel/blob/v2.0.4/sentinel/DOCS.md#network-privacy). No new Home Assistant permissions are needed.
+
 # 2.0.3
 
 - Confirmed manual reputation checks now appear in IP Tools and Investigation Centre, including for addresses without retained login events. Local verdicts survive cache expiry, restarts and routine retention until cleared per address.

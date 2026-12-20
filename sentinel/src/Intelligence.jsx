@@ -14,6 +14,13 @@ import { Flag, Badge } from "./ui";
 const testHints = {
   GeoLite2: "Local City, ASN and optional MaxMind privacy files",
   MaxMind: "Checks access without downloading files",
+  ProxyCheck:
+    "VPN, proxy and Tor · 100/day without a key, up to 1,000/day with a free key",
+  "ipapi.is": "VPN, proxy and Tor · free lookup key required · up to 1,000/day",
+  X4BNet:
+    "Local VPN ranges · IPv4 and IPv6 lists refresh on demand after 24 hours",
+  ExoneraTor:
+    "Manual IP Tools only · Tor relay history ±1 day · test date 2024-01-01 UTC",
   Tor: "Exit list · 1-hour cache",
   RDAP: "Registry lookup · up to 2 requests · shared cache",
 };
@@ -121,7 +128,7 @@ export function ProviderRow({
   );
 }
 
-export function RateSettings({ hours, limits, usage, change, demo }) {
+export function RateSettings({ hours, config, limits, usage, change, demo }) {
   const periods = {
     minute: "Minute",
     day: "24 hours",
@@ -152,8 +159,24 @@ export function RateSettings({ hours, limits, usage, change, demo }) {
       </label>
       <p>
         Saved on this installation across restarts. Tor expires after one hour.
-        Local GeoLite2 reads use the installed database.
+        ipapi.is and ExoneraTor use the configured lifetime. X4BNet lists last
+        24 hours. Local GeoLite2 reads use the installed database.
       </p>
+      {["proxyMinutes", "cleanMinutes"].map((field, i) => (
+        <label key={field}>
+          ProxyCheck · {i ? "clean" : "anonymous"} cache (minutes)
+          <input
+            type="number"
+            required
+            disabled={demo}
+            step="1"
+            min={i ? 10 : 1}
+            max={i ? 60 : 15}
+            value={config[field]}
+            onChange={(e) => change(field, Number(e.target.value))}
+          />
+        </label>
+      ))}
       {Object.entries(quotaCaps).map(([name, caps]) => {
         const info = usage?.[name],
           current = limits[name];
@@ -167,9 +190,17 @@ export function RateSettings({ hours, limits, usage, change, demo }) {
                   ? "Rate limited"
                   : (info?.used.day || 0) +
                     " / " +
-                    current.day +
+                    (info?.limits
+                      ? Math.min(info.limits.day, current.day)
+                      : current.day) +
                     " in 24 hours"}
             </summary>
+            {info?.limits && (
+              <p>
+                Keyless mode limits requests to 100 per day, 700 per week and
+                3,100 per 31 days. Higher settings require a ProxyCheck key.
+              </p>
+            )}
             {!!info?.until && (
               <p>
                 Next eligible request after{" "}
@@ -350,7 +381,7 @@ export function Brief({ event, rows, simulated = false, save }) {
 export function Diagnostics({ event, config, action, demo }) {
   const [busy, setBusy] = useState(false);
   if (demo) return null;
-  const enabled = config.providers;
+  const enabled = config.providers.filter((p) => p !== "ExoneraTor");
   const eligible = event.addressKind === "public";
   const reason =
     event.addressKind === "documentation"
@@ -381,7 +412,9 @@ export function Diagnostics({ event, config, action, demo }) {
                 enabled.join(", ") +
                 ". Recent results may be cached. " +
                 (config.osintMode === "active" &&
-                enabled.some((name) => !["GeoLite2", "Tor"].includes(name))
+                enabled.some(
+                  (name) => !["GeoLite2", "Tor", "X4BNet"].includes(name),
+                )
                   ? "External providers can receive this IP."
                   : "The IP stays local.")
               : "No providers enabled. Choose GeoLite2 in Settings for an offline lookup."}

@@ -606,6 +606,10 @@ test("all eight adapters work together with controlled responses and protect loc
         loc: "58.4,15.6",
         org: "AS29518 Example",
       };
+    if (host === "proxycheck.io")
+      return { status: "ok", [address]: { detections: { vpn: false } } };
+    if (host === "api.ipapi.is") return { ip: address, is_vpn: false };
+    if (host === "raw.githubusercontent.com") return "1.1.1.0/24";
     if (host === "check.torproject.org") return "1.1.1.1\n";
     throw Error("Unexpected host");
   };
@@ -624,6 +628,7 @@ test("all eight adapters work together with controlled responses and protect loc
   const intel = intelligence(
     {},
     {
+      ipapi_is: "sample",
       greynoise: "sample",
       virustotal: "sample",
       ipinfo: "sample",
@@ -644,7 +649,10 @@ test("all eight adapters work together with controlled responses and protect loc
     assert.deepEqual(await intel(addr, providerNames), {});
   assert.deepEqual(calls, []);
   const result = await intel(address, providerNames.slice().reverse());
-  assert.deepEqual(result.providers, providerNames);
+  assert.deepEqual(
+    result.providers,
+    providerNames.filter((p) => p !== "ExoneraTor"),
+  );
   assert.equal(result.org, "Local network");
   assert.equal(result.confidence.label, "Corroborated");
   assert.equal(result.owner, "Example network");
@@ -653,11 +661,11 @@ test("all eight adapters work together with controlled responses and protect loc
   assert.equal(result.noise, true);
   assert.equal(result.malicious, 2);
   assert.equal(result.abuse, 23);
-  assert.equal(calls.length, 9);
+  assert.equal(calls.length, 12);
   const tor = await intel("1.1.1.1", ["Tor"]);
   assert.equal(tor.diagnostics.Tor, "Cached");
   assert.equal(tor.tor, true);
-  assert.equal(calls.length, 9);
+  assert.equal(calls.length, 12);
 });
 async function isolated(t) {
   const dir = await mkdtemp(join(tmpdir(), "sentinel-geo-"));

@@ -159,6 +159,7 @@ export function banReviews(store, intel, budget) {
       providers.length > providerNames.length ||
       providers.some(
         (p) =>
+          p === "ExoneraTor" ||
           !providerNames.includes(p) ||
           !store.config.providers.includes(p) ||
           (p !== "GeoLite2" && store.config.osintMode !== "active"),

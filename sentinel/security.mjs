@@ -23,6 +23,8 @@ export const configSchema = z.strictObject({
     )
     .default(quotaDefaults),
   osintMode: z.enum(["passive", "active"]).default("passive"),
+  proxyMinutes: z.int().min(1).max(15).default(15),
+  cleanMinutes: z.int().min(10).max(60).default(60),
   cacheHours: z.int().min(1).max(24).default(24),
   staleHours: z.int().min(1).max(8760).default(72),
   ipinfoPlus: z.boolean().default(false),

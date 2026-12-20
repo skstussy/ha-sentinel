@@ -1,3 +1,4 @@
+import { historicalDays, lifetime } from "./anonymity.mjs";
 import { randomUUID } from "node:crypto";
 import ipaddr from "ipaddr.js";
 import { z } from "zod";
@@ -16,6 +17,12 @@ const command = z.union([
   z.strictObject({
     ip: target,
     providers: z.array(z.enum(providerNames)).min(1).max(providerNames.length),
+    confirmed: z.literal(true),
+  }),
+  z.strictObject({
+    ip: target,
+    providers: z.tuple([z.literal("ExoneraTor")]),
+    date: z.iso.date(),
     confirmed: z.literal(true),
   }),
   z.strictObject({ cancel: z.uuid() }),
@@ -80,6 +87,12 @@ export function ipTools(store, intel, bans = () => [], usage = () => ({})) {
   const cacheExpiry = store.db.prepare(
     "SELECT expires FROM provider_cache WHERE service=? AND address=? AND observed=?",
   );
+  function days(address) {
+    return historicalDays(
+      store.source(address),
+      bans().find((b) => b.ip === address),
+    );
+  }
   function list() {
     for (const [id, j] of jobs)
       if (j.end && j.end < Date.now() - 600000) jobs.delete(id);
@@ -119,7 +132,18 @@ export function ipTools(store, intel, bans = () => [], usage = () => ({})) {
             try {
               // The shared lookup checks its cache before reserving a request.
               // Other providers and cached addresses can finish during a cooldown.
-              const result = await intel(job.ip, [provider]);
+              if (
+                provider === "ExoneraTor" &&
+                !days(job.ip).some((d) => d.date === job.date)
+              )
+                throw Error("Date expired");
+              const result = await intel(
+                job.ip,
+                [provider],
+                false,
+                false,
+                job.date,
+              );
               status = result.diagnostics?.[provider] || "No match";
               if (
                 job.batch &&
@@ -225,7 +249,11 @@ export function ipTools(store, intel, bans = () => [], usage = () => ({})) {
     // Keep the original observation time when only a saved privacy verdict
     // remains. Never attach it to a newer observation or renew the cache.
     for (const { provider, origin: source, ...obs } of retained)
-      if (source && provider === "IPinfo") add(provider, obs, source);
+      if (
+        source &&
+        ["IPinfo", "ProxyCheck", "ipapi.is", "X4BNet", "Tor"].includes(provider)
+      )
+        add(provider, obs, source);
     const asn =
       providerNames.map((p) => observations[p]?.asn).find(Boolean) ||
       rows[0]?.asn;
@@ -283,23 +311,25 @@ export function ipTools(store, intel, bans = () => [], usage = () => ({})) {
     );
     const budget = usage();
     const services = providerNames
-      .filter((p) => observations[p] || store.config.providers.includes(p))
+      .filter(
+        (p) =>
+          p !== "ExoneraTor" &&
+          (observations[p] || store.config.providers.includes(p)),
+      )
       .map((name) => {
         const data = observations[name];
         const expires =
           data?.at && name !== "GeoLite2"
-            ? cacheExpiry.get(name, address, data.at)?.expires
+            ? name === "X4BNet"
+              ? data.at + lifetime(name, data, store.config)
+              : cacheExpiry.get(name, address, data.at)?.expires
             : undefined;
         return {
           name,
           data,
           origin: origin[name] || local.diagnostics?.[name] || "No evidence",
           expires: expires
-            ? Math.min(
-                expires,
-                data.at +
-                  (name === "Tor" ? 1 : store.config.cacheHours) * 3600000,
-              )
+            ? Math.min(expires, data.at + lifetime(name, data, store.config))
             : undefined,
           retryAt: budget[name]?.until,
           paused: budget[name]?.disabled,
@@ -350,7 +380,10 @@ export function ipTools(store, intel, bans = () => [], usage = () => ({})) {
         .slice(0, 50)
         .map((x) => ({
           provider: x.name,
-          verdict: x.label,
+          verdict:
+            x.name === "ExoneraTor"
+              ? x.label.split(" · ").slice(1).join(" · ")
+              : x.label,
           reports: x.reports,
         })),
       flags: analysis.flags,
@@ -380,6 +413,7 @@ export function ipTools(store, intel, bans = () => [], usage = () => ({})) {
       clients,
       first: rows.at(-1)?.time,
       last: rows[0]?.time,
+      historicalDays: isPublic ? historicalDays(rows, ban) : [],
       banned: ban?.banned,
       reviewed: !!ban?.review,
       nearBan: ban?.banned
@@ -423,6 +457,15 @@ export function ipTools(store, intel, bans = () => [], usage = () => ({})) {
         return { ok: true };
       }
       if (!providers) return { result: await evaluate(address) };
+      const { date } = parsed.data;
+      if (
+        providers.includes("ExoneraTor") &&
+        (!date || ips || !days(address).some((d) => d.date === date))
+      )
+        return {
+          error:
+            "Choose a retained event or ban date at least two UTC days ago.",
+        };
       const addresses = [...new Set(ips || [address])];
       if (ips && addresses.some((a) => !retained(a)))
         return {
@@ -456,6 +499,7 @@ export function ipTools(store, intel, bans = () => [], usage = () => ({})) {
           batch,
           waits: {},
           ip: item,
+          date,
           providers: [...new Set(providers)],
           status: {},
           saved: [],

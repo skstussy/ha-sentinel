@@ -198,6 +198,15 @@ export function reputation(rows, ban, history = [], initial) {
         row[field] = data[field];
     for (const field of ["noise", "tor", "vpn", "proxy", "relay"])
       if (typeof data[field] === "boolean") row[field] = data[field];
+    if (
+      name === "ExoneraTor" &&
+      data.historyDate &&
+      typeof data.historicalRelay === "boolean"
+    ) {
+      row.historyDate = data.historyDate;
+      row.historicalRelay = data.historicalRelay;
+      row.historicalExit = data.historicalExit;
+    }
     if (["IP Tools", "Recovered cache"].includes(data.origin))
       row.origin = data.origin;
     // Offline database lookups are repeatable reads, not provider checks.
@@ -232,8 +241,23 @@ export function reputation(rows, ban, history = [], initial) {
     proxy,
     relay,
     origin,
+    historyDate,
+    historicalRelay,
+    historicalExit,
   } of byTime.values()) {
     const labels = [];
+    if (historyDate)
+      labels.push(
+        historyDate +
+          " UTC ±1 day · " +
+          (!historicalRelay
+            ? "No relay found"
+            : historicalExit === true
+              ? "Relay · Exit allowed"
+              : historicalExit === false
+                ? "Relay · Exit disallowed"
+                : "Relay · Exit unknown"),
+      );
     if (abuse != null) labels.push(abuse + "% abuse confidence");
     if (malicious != null) labels.push(malicious + " malicious detections");
     if (noise != null)

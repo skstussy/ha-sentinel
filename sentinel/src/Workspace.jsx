@@ -250,7 +250,12 @@ function Profile({ ip, state, ban, open, go, api }) {
         </span>
       </div>
       <SourceEvidence detail record={ban} context="Ban review" />
-      <SourceEvidence detail record={head} context="Latest event" />
+      <SourceEvidence
+        detail
+        record={head}
+        context="Latest event"
+        saved={!ban}
+      />
       <Clues {...{ state, ip, rows, ban }} />
       <div className="opsLinks">
         <button className="btn" onClick={() => go(15, { sourceIp: ip })}>

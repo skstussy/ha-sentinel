@@ -94,6 +94,20 @@ Check build dates and failures under **Settings → Offline location and network
 
 ### Network privacy
 
+### Optional free providers in 2.0.4
+
+All four start off, including on upgrades. Keep the Home Assistant theme or select Midnight Sentinel under Appearance. In the app configuration, save any credentials and restart Sentinel. Then open Sentinel **Settings → Intelligence providers**, choose **Active OSINT**, enable only the services you trust and save. Select **Test Provider** twice to check caching. Confirm usage in **System Health**.
+
+- **[X4BNet](https://github.com/X4BNet/lists_vpn)** needs no key. Sentinel downloads the MIT-licensed VPN-only list for the requested IP family from GitHub and matches CIDRs locally. IPv4 and IPv6 share one budget. Each list is cached separately across restarts and refreshed on the next active lookup after 24 hours. A passive lookup can use an unexpired list. An absent or invalid list gives no verdict. An unlisted network could still be a VPN. No lists are bundled with the app.
+- **[ProxyCheck v3](https://proxycheck.io/api/)** receives each uncached public IP. Optional server key `proxycheck` or `PROXYCHECK_KEY`. Use a private server key only. The API requires it in the outbound HTTPS query, so keep outbound URL logs private. The free ceilings are 100 per day without a key and 1,000 with a key. Sentinel enforces the lower cap if you remove the key. The anonymous cache accepts 1–15 minutes and defaults to 15. The clean cache accepts 10–60 minutes and defaults to 60.
+- **[ipapi.is](https://ipapi.is/developers.html)** receives each uncached public IP. Use a free lookup-only key in `ipapi_is` or `IPAPI_IS_KEY`. Sentinel sends the key in the authorization header. Keyless results lack the required privacy flags, so Sentinel skips requests without a key. The free account ceiling is 1,000 per day. Keep enriched logs and reports private and follow the [data terms](https://ipapi.is/terms.html).
+- **[ExoneraTor](https://metrics.torproject.org/exonerator.html)** needs no key. In **IP Tools** run a local inspection, then choose a retained event or native ban date at least two UTC calendar days old under **Historical Tor check**. Confirm to send the public address and UTC date to Tor Metrics if uncached. Missing dates stay unknown. There are no automatic, scheduled or bulk historical requests. The provider test uses the fixed test IP and 2024-01-01. A result covers the requested date ±1 day and distinguishes relay membership from permission to exit. A missing result, service failure or unrecognized response stays unavailable. Current Tor list results are independent.
+
+The local defaults for X4BNet and ExoneraTor are conservative app limits. Reserve quota for other clients. ipapi.is and ExoneraTor use the general 1–24 hour cache. ExoneraTor cache entries include the date. Refresh respects valid entries for all four services. Changes to quotas never reset usage. No provider connects Sentinel to the address being investigated.
+
+**Interpretation.** Expand the anonymity summary on an inspection, case or replay frame. Votes count distinct providers with explicit answers for each flag. One positive is **Suspected**, at least two unanimous positives are **Confirmed**, opposing votes are **Conflicting**, only negatives give **No signal**, and no usable votes give **Unknown**. These labels describe agreement. They cannot estimate the probability of VPN use. IP Tools lists current saved checks separately from the original evidence. Historical Tor matches appear on the matching UTC day. Operator names appear when supplied with a positive flag. No verdict grants access or automatically bans a source.
+
+
 **Offline.** Supply a licensed [GeoIP Anonymous IP](https://dev.maxmind.com/geoip/docs/databases/anonymous-ip/binary/) or [GeoIP Anonymous Plus](https://dev.maxmind.com/geoip/docs/databases/anonymous-plus/binary/) binary database. Place the extracted `GeoIP2-Anonymous-IP.mmdb` or `GeoIP-Anonymous-Plus.mmdb` in the app's read-only `/share` folder. For standalone use, mount the file read-only and set `GEOIP_ANONYMOUS_IP` or `GEOIP_ANONYMOUS_PLUS` to its container path. Enable GeoLite2 in Sentinel and save. Use **Check databases** to reload after replacing files. Check **System Health → Network privacy** for the loaded edition and date. The newest valid edition wins, with Plus preferred for equal dates. Keep these optional files current yourself. The automatic GeoLite2 updater only downloads City and ASN.
 
 **Online.** With an eligible [IPinfo Plus](https://ipinfo.io/developers/plus-api) token in the app's existing `ipinfo` option, choose Active OSINT, enable IPinfo and **Use IPinfo Plus lookup API**, then save and use **Test Provider**. This sends public addresses to IPinfo. The legacy endpoint remains the default. Both modes share IPinfo's configured budgets. Changing modes requires a matching cached response or another check. A successful test alone does not guarantee your subscription includes every privacy field.
@@ -111,7 +125,7 @@ Check build dates and failures under **Settings → Offline location and network
 
 Select the investigation mode under **Settings → Intelligence providers**. A fresh install starts in **Passive**. Upgrades with existing remote providers keep automatic lookups enabled through **Active OSINT**. Selecting Passive stops new external IP requests and suspends scheduled checks. Local files and saved evidence remain available. Database downloads, backups and HA notifications have separate controls.
 
-**Active OSINT** checks new public failure sources automatically through enabled services. It also enables confirmed external manual checks, external provider tests, ban imports and scheduled rechecks. RDAP and reverse DNS can disclose the public IP to a registry or resolver. Tor uses a shared list. Neither mode connects to the source host for probing or tracing.
+**Active OSINT** checks new public failure sources automatically through enabled services. It also enables confirmed external manual checks, external provider tests, ban imports and scheduled rechecks. RDAP and reverse DNS can disclose the public IP to a registry or resolver. Tor and X4BNet use shared lists. ExoneraTor runs only on an explicit dated check or provider test. Neither mode connects to the source host for probing or tracing.
 
 For a manual external check, choose enabled services for one public IP and confirm **Queue selected checks**. The server processes one manual job at a time, allows up to 24 outstanding jobs and rejects duplicate active targets. Leaving the page keeps work running. **Stop remaining checks** prevents later checks. An in-flight request may finish and consume quota. Recent jobs remain visible for up to ten minutes, subject to a 64-job limit. Restarting clears the queue. Manual checks respect cooldowns and never retry automatically.
 
@@ -125,7 +139,7 @@ Manual IP Tools checks update provider usage and the cache without changing inci
 
 Confirmed manual checks with a reputation verdict appear in **IP Tools** and **Investigation Centre → Reputation timeline**. Look for **IP Tools · Saved**. A saved verdict also makes a source available for case notes without creating a login event. Local reads, diagnostics, lookup errors, cancelled work without a completed result and location-only lookups add no permanent entry. **Stop remaining checks** keeps any results already saved.
 
-The local SQLite database keeps the address, provider, original observation time, origin and supported numeric or true/false verdicts until explicitly cleared. These include abuse confidence, report counts, malicious detections, scanner, Tor, VPN and proxy signals when supplied. No raw provider responses, credentials, hostnames or locations are copied into this history. This history is independent of the request cache and event retention. Repeated observations from the same provider at the same time count once. Manual history does not set the baseline for automated reputation alerts.
+The local SQLite database keeps the address, provider, original observation time, origin and supported numeric or true/false verdicts plus the requested UTC date for ExoneraTor until explicitly cleared. These include abuse confidence, report counts, malicious detections, scanner, Tor, VPN and proxy signals when supplied. No raw provider responses, credentials, hostnames or locations are copied into this history. This history is independent of the request cache and event retention. Repeated observations from the same provider at the same time count once. Manual history does not set the baseline for automated reputation alerts.
 
 **Recover older checks.** Version 2.0.2 did not record which lookup produced a cache entry. If newer unexpired verdicts exist for reviewed bans, **Save cached verdicts for reviewed bans** offers to keep them together. Check the count before confirming. The app labels these entries **Recovered cache**. This skips the test address, previously stored verdicts and entries older than the review. No external request is made. Expired or overwritten cache entries cannot be recovered this way.
 
@@ -152,17 +166,21 @@ External lookups are off by default. In Settings enable only providers whose dis
 | IPinfo | IPINFO_TOKEN (ipinfo). Uses the authenticated legacy JSON endpoint or the optional Plus lookup API. Location, ASN and privacy fields depend on plan access. |
 | VirusTotal | VIRUSTOTAL_KEY (virustotal). Malicious engine count, tags and ASN when present. |
 | GreyNoise | GREYNOISE_KEY (greynoise). Community classification and network name. |
+| X4BNet | Shared IPv4 and IPv6 VPN lists. Local matching. |
+| ProxyCheck | Optional PROXYCHECK_KEY (proxycheck). VPN, proxy, Tor, hosting and operator where available. |
+| ipapi.is | IPAPI_IS_KEY (ipapi_is). VPN, proxy, Tor, hosting, mobile and operator where available. |
+| ExoneraTor | Confirmed public IP and UTC date lookup. Historical relay and exit evidence. |
 | Tor | Downloads a bulk exit list from the Tor Project without transmitting individual source addresses. |
 | RDAP | Uses IANA bootstrap data and HTTPS registry queries for network registration names. |
 | Reverse DNS | Asks the system-configured DNS resolver for the address's PTR record. |
 
-Only public unicast addresses qualify for lookups. Remote queries disclose the address to the selected service except for the bulk Tor list. No active remote probing or application telemetry is used. Remote results use the [persistent provider cache](#persistent-provider-cache). Local GeoLite2 searches use the active files. Disabling a provider stops new lookups and keeps retained evidence. Location describes an approximate network origin. A provider tag does not prove identity or wrongdoing.
+Only public unicast addresses qualify for lookups. Remote queries disclose the address to the selected service except for the Tor and X4BNet lists. No active remote probing or application telemetry is used. Remote results use the [persistent provider cache](#persistent-provider-cache). Local GeoLite2 searches use the active files. Disabling a provider stops new lookups and keeps retained evidence. Location describes an approximate network origin. A provider tag does not prove identity or wrongdoing.
 
 ## Review and remove bans
 
 **First import.** In live mode, choose **Review existing bans** on Overview or open **Blocklist**. The app reads the current Home Assistant ban file about every 45 seconds. It accepts only valid IPs. The optional banned_at value records the time Home Assistant banned that address, in UTC unless an offset is specified. Sentinel shows local time and leaves absent or invalid dates unknown. The file cannot reconstruct individual failures, users, counts or successful logins.
 
-1. Enable providers under Settings and save. Choose Active OSINT for external services. **GeoLite2** works offline. Select any additional services for this import explicitly. They receive public IPs, except Tor which downloads a list. Private and reserved entries are skipped.
+1. Enable providers under Settings and save. Choose Active OSINT for external services. **GeoLite2** works offline. Select any additional services for this import explicitly. They receive public IPs, except Tor and X4BNet which download shared lists. Private and reserved entries are skipped.
 2. Choose **Import and investigate**. Expand a row to see the latest available evidence, provider status and observation time. Current ownership and reputation can differ from conditions at the time of the ban. Results are stored separately, subject to the configured retention period, and shown only for matching entries in the current file. Repeating a check updates the same record.
 3. Use **Stop investigation** to stop new work. An in-flight request can finish and count against its quota. The queue waits for exhausted provider budgets. If the ban list changes or the app restarts, start a new investigation to finish outstanding checks. Entries with missing keys or paused providers can be checked again after updating Settings. Imports create no login events or abuse reports. A changed, previously recorded verdict can trigger an optional reputation notification.
 
@@ -252,9 +270,11 @@ Choose Active OSINT for external provider tests.
 | Service | What the test does |
 | --- | --- |
 | GeoLite2 | Reads City and ASN separately on this device. A readable file can have no matching record. |
-| IPinfo, AbuseIPDB, VirusTotal, GreyNoise | Requests information about the fixed public resolver address `8.8.8.8`. AbuseIPDB uses the check endpoint only. |
+| IPinfo, AbuseIPDB, VirusTotal, GreyNoise, ProxyCheck, ipapi.is | Requests information about the fixed public resolver address `8.8.8.8`. AbuseIPDB uses the check endpoint only. |
 | Reverse DNS | Asks the configured resolver for the PTR record of the same address. |
 | RDAP | Uses the same address. The initial registry discovery and lookup each count as a request. |
+| X4BNet | Checks the test address against the shared IPv4 VPN list. |
+| ExoneraTor | Checks the test address on 2024-01-01 UTC. |
 | Tor | Checks the address against the exit list, downloading the list only when needed. |
 | MaxMind | Requires configured daily updates. Checks access to the City download with a HEAD request. It does not download or replace files. Use **Check databases** for updates. |
 
@@ -272,6 +292,10 @@ Under **Settings → Request limits**, choose each provider and save limits at o
 | AbuseIPDB | 10 | 1,000 | 7,000 | 31,000 |
 | VirusTotal | 4 | 500 | 3,500 | 15,500 |
 | GreyNoise | 1 | 5 | 30 | 120 |
+| ProxyCheck | 5 | 100 | 700 | 3,100 |
+| ipapi.is | 5 | 100 | 700 | 3,100 |
+| X4BNet | 2 | 4 | 28 | 124 |
+| ExoneraTor | 1 | 24 | 168 | 744 |
 | Tor exit list | 1 | 24 | 168 | 744 |
 | RDAP | 5 | 500 | 3,500 | 15,500 |
 | Reverse DNS | 20 | 1,000 | 7,000 | 31,000 |
@@ -279,7 +303,7 @@ Under **Settings → Request limits**, choose each provider and save limits at o
 
 These are Sentinel defaults for one installation. Set lower values as appropriate for your plan and any usage from other applications. Check the [VirusTotal public API](https://docs.virustotal.com/reference/public-vs-premium-api), [AbuseIPDB check endpoint](https://docs.abuseipdb.com/api/v2), [GreyNoise Community API](https://docs.greynoise.io/docs/using-the-greynoise-community-api), [IPinfo plan](https://ipinfo.io/developers) and [MaxMind download policy](https://support.maxmind.com/knowledge-base/articles/download-and-update-maxmind-databases) before enabling them. Some services bill overages or restrict commercial use. GreyNoise shares usage with its web interface. RDAP counts the IANA bootstrap request and the registry query separately. MaxMind counts a file check or download with its storage redirect as one operation. A full City and ASN update needs four operations.
 
-Windows roll continuously. The first exhausted budget stops new requests, with no deferred burst. The status shows the next eligible time. Sentinel honors Retry-After dates or seconds, and exhausted quota headers with reset times. A 429 without a usable reset pauses the service for 24 hours, or seven days for GreyNoise. Only service names, request times and cooldowns are saved for rate accounting. Other clients' usage cannot be detected in advance.
+Windows roll continuously. The first exhausted budget stops new requests, with no deferred burst. The status shows the next eligible time. Sentinel honors Retry-After dates or seconds, and exhausted quota headers with reset times. A 429 or an ipapi.is 403 without a usable reset pauses the service for 24 hours, or seven days for GreyNoise. Only service names, request times and cooldowns are saved for rate accounting. Other clients' usage cannot be detected in advance.
 
 ## Detection, sensors and alerts
 

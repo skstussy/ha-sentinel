@@ -18,6 +18,8 @@ import {
   networkEvidence,
   networkTags,
   signalLabels,
+  signalConfidence,
+  utcDay,
   day,
   colors,
   severity,
@@ -29,17 +31,73 @@ const flags = import.meta.glob("../node_modules/flag-icons/flags/4x3/*.svg", {
   import: "default",
 });
 
+const SavedSignals = React.createContext(null);
+export function EvidenceProvider({ signals, children }) {
+  const index = React.useMemo(() => {
+    const byIP = new Map();
+    for (const item of signals || []) {
+      if (!byIP.has(item.ip)) byIP.set(item.ip, []);
+      byIP.get(item.ip).push(item);
+    }
+    return byIP;
+  }, [signals]);
+  return (
+    <SavedSignals.Provider value={index}>
+      <main>{children}</main>
+    </SavedSignals.Provider>
+  );
+}
+
+function SignalBreakdown({ rows }) {
+  const signals = ["vpn", "proxy", "tor", "relay", "residentialProxy"].map(
+    (key) => ({ key, ...signalConfidence(rows, key) }),
+  );
+  const summary = signals
+    .filter((x) => x.yes)
+    .map((x) => signalLabels[x.key] + " · " + x.label);
+  return (
+    <details className="signalScore">
+      <summary>
+        {summary.join("  /  ") ||
+          (signals.some((x) => x.total)
+            ? "Anonymity · No positive signals"
+            : "Anonymity · Unknown")}
+      </summary>
+      <div className="signalGrid">
+        {signals.map(({ key, yes, total, label }) => (
+          <div key={key} data-status={label}>
+            <b>{signalLabels[key]}</b>
+            <span>{label}</span>
+            <small>
+              {total ? yes + " of " + total + " positive" : "No evidence"}
+            </small>
+          </div>
+        ))}
+      </div>
+      <small>
+        One positive source suggests a signal. Two or more in agreement confirm
+        the network flag. Mixed votes conflict. A flag cannot identify a user or
+        prove how a connection was made.
+      </small>
+    </details>
+  );
+}
 function NetworkDetails({ rows }) {
   const unknown = ["vpn", "proxy"]
     .filter((k) => !rows.some((r) => r[k] != null))
     .map((k) => signalLabels[k]);
   return (
     <div className="networkDetails">
+      <SignalBreakdown rows={rows} />
       {rows.map((row) => (
         <div key={row.provider} className="networkRow">
           <strong>{row.source || row.provider}</strong>
           <span>
             {row.networkType}
+            {row.service && <strong>{row.service}</strong>}
+            {row.checked && (
+              <small>{new Date(row.checked).toLocaleString()}</small>
+            )}
             {Object.entries(signalLabels).map(([key, label]) => {
               if (
                 row[key] == null ||
@@ -68,7 +126,57 @@ function NetworkDetails({ rows }) {
   );
 }
 
-export function SourceEvidence({ record, detail, context }) {
+export function SourceEvidence({ record, detail, context, saved = true }) {
+  const index = React.useContext(SavedSignals);
+  const manual = saved && index?.get(record?.ip);
+  if (!manual)
+    return <Evidence record={record} detail={detail} context={context} />;
+  const observations = {},
+    date = utcDay(record.time || record.banned);
+  let historic;
+  for (const row of manual) {
+    if (row.provider === "ExoneraTor") {
+      if (row.historyDate === date) historic = row;
+    } else observations[row.provider] = row;
+  }
+  const rows = networkEvidence({ observations }).map((r) => ({
+    ...r,
+    checked: observations[r.provider].at,
+  }));
+  const tags = networkTags(rows);
+  return (
+    <>
+      <Evidence record={record} detail={detail} context={context} />
+      {detail && rows.length > 0 ? (
+        <div className="networkNotice">
+          <strong>Latest IP Tools checks</strong>
+          <small>
+            Separate from the original event or ban. Check observation times
+            before comparing results.
+          </small>
+          <NetworkDetails rows={rows} />
+        </div>
+      ) : (
+        tags.length > 0 && (
+          <span className="networkSummary">IP Tools · {tags.join(" · ")}</span>
+        )
+      )}
+      {historic && (
+        <span className="networkSummary">
+          ExoneraTor · {date} UTC ±1 day ·{" "}
+          {!historic.historicalRelay
+            ? "No relay found"
+            : historic.historicalExit === true
+              ? "Relay · Exit allowed"
+              : historic.historicalExit === false
+                ? "Relay · Exit disallowed"
+                : "Relay · Exit unknown"}
+        </span>
+      )}
+    </>
+  );
+}
+function Evidence({ record, detail, context }) {
   const sources = countryConflict(record);
   const rows = networkEvidence(record);
   const reported = networkTags(rows);

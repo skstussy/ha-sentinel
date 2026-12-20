@@ -1,3 +1,10 @@
+import {
+  vpnLists,
+  proxyCheck,
+  ipapi,
+  exonerator,
+  lifetime,
+} from "./anonymity.mjs";
 import { requestBudget } from "./limits.mjs";
 import { Resolver } from "node:dns/promises";
 import { external, ip, matches, networks } from "./security.mjs";
@@ -44,6 +51,7 @@ export function intelligence(
   store,
 ) {
   const keys = {
+    "ipapi.is": opts.ipapi_is || env.IPAPI_IS_KEY,
     IPinfo: opts.ipinfo || env.IPINFO_TOKEN,
     AbuseIPDB: opts.abuseipdb || env.ABUSEIPDB_KEY,
     VirusTotal: opts.virustotal || env.VIRUSTOTAL_KEY,
@@ -51,6 +59,10 @@ export function intelligence(
   };
   for (const [name, key] of Object.entries(keys))
     health[name] = key ? "Key configured" : "No key";
+  const proxyKey = opts.proxycheck || env.PROXYCHECK_KEY;
+  budget.setKeylessProxyCheck?.(!proxyKey);
+  health.ProxyCheck = proxyKey ? "Key configured" : "Keyless · 100/day";
+  const lists = vpnLists(store?.db);
   const cache = new Map(),
     pending = new Map();
   // The persistent cache stores selected, normalized fields, never headers or raw responses.
@@ -65,8 +77,7 @@ export function intelligence(
   const trim = db?.prepare(
     "DELETE FROM provider_cache WHERE rowid IN (SELECT rowid FROM provider_cache ORDER BY expires DESC LIMIT -1 OFFSET 8000)",
   );
-  const ttl = (p) =>
-    (p === "Tor" ? 1 : (store?.config.cacheHours ?? 24)) * 3600000;
+  const ttl = (p, data) => lifetime(p, data, store?.config);
   function cached(p, address, now) {
     if (db && !db.isOpen) return;
     const row = saved?.get(p, address);
@@ -75,7 +86,11 @@ export function intelligence(
       : cache.get(p + ":" + address);
     if (p === "IPinfo" && item && (item.data.ipinfoPlus === true) !== plus())
       return;
-    if (item && item.at <= now && Math.min(item.until, item.at + ttl(p)) > now)
+    if (
+      item &&
+      item.at <= now &&
+      Math.min(item.until, item.at + ttl(p, item.data)) > now
+    )
       return item;
   }
   function save(p, address, at, result) {
@@ -89,7 +104,7 @@ export function intelligence(
             (typeof v === "string" && v.length),
         ),
     );
-    const until = at + ttl(p);
+    const until = at + ttl(p, data);
     if (Object.keys(data).length) {
       if (db?.isOpen) {
         write.run(p, address, at, until, JSON.stringify(data));
@@ -105,7 +120,7 @@ export function intelligence(
   let exits,
     expiry = 0,
     registries = {};
-  async function lookup(provider, address) {
+  async function lookup(provider, address, date, localOnly) {
     function reserve() {
       if (
         store &&
@@ -126,6 +141,14 @@ export function intelligence(
       encoded = encodeURIComponent(address);
     if (provider in keys && !key) throw Error("No key");
     switch (provider) {
+      case "ProxyCheck":
+        return proxyCheck(address, proxyKey, fetchData);
+      case "ipapi.is":
+        return ipapi(address, key, fetchData);
+      case "ExoneraTor":
+        return exonerator(address, date, fetchData);
+      case "X4BNet":
+        return lists(address, localOnly ? undefined : fetchData);
       case "GeoLite2":
         if (!geo) throw Error("Missing database");
         return geo.lookup(address);
@@ -267,10 +290,13 @@ export function intelligence(
       }
     }
   }
-  async function get(p, address, force, localOnly) {
-    const k = p + ":" + address + (p === "IPinfo" && plus() ? ":plus" : ""),
+  async function get(p, address, force, localOnly, date) {
+    if (p === "ExoneraTor" && !date)
+      return { status: "Select a retained date in IP Tools" };
+    const cacheKey = p === "ExoneraTor" ? address + "@" + date : address;
+    const k = p + ":" + cacheKey + (p === "IPinfo" && plus() ? ":plus" : ""),
       now = Date.now(),
-      entry = p === "GeoLite2" ? undefined : cached(p, address, now);
+      entry = p === "GeoLite2" ? undefined : cached(p, cacheKey, now);
     if (p === "GeoLite2") {
       try {
         return { data: await lookup(p, address), at: now, status: "Local" };
@@ -279,7 +305,11 @@ export function intelligence(
       }
     }
     if (p in keys && !keys[p]) return { status: "Missing key" };
-    if (!force && entry?.until > now) return { ...entry, status: "Cached" };
+    if (
+      (!force || ["ProxyCheck", "ipapi.is", "ExoneraTor"].includes(p)) &&
+      entry?.until > now
+    )
+      return { ...entry, status: "Cached" };
     if (!localOnly && store?.config.osintMode === "passive")
       return { status: "Passive mode" };
     if (!localOnly && pending.has(k)) return pending.get(k);
@@ -292,13 +322,17 @@ export function intelligence(
           : save(p, address, expiry - 3600000, { tor: exits.has(address) })),
         status: "Cached",
       };
-    if (localOnly) return { status: "Not cached" };
-    const job = lookup(p, address)
+    if (localOnly && p !== "X4BNet") return { status: "Not cached" };
+    const job = lookup(p, address, date, localOnly)
       .then((result) => {
+        if (p === "X4BNet") {
+          if (!localOnly && result.data) health[p] = "Available";
+          return result;
+        }
         health[p] = "Available";
         const value = save(
           p,
-          address,
+          cacheKey,
           p === "Tor" ? expiry - 3600000 : now,
           result,
         );
@@ -318,11 +352,14 @@ export function intelligence(
         health[p] = status;
         return { status };
       })
-      .finally(() => pending.delete(k));
-    pending.set(k, job);
+      .finally(() => {
+        if (!localOnly) pending.delete(k);
+      });
+    if (!localOnly) pending.set(k, job);
     return job;
   }
-  return async (address, providers, force = false, localOnly = false) => {
+  return async (address, providers, force = false, localOnly = false, date) => {
+    address = ip(address);
     if (!external(address) || !providers.length) return {};
     const output = {
       providers: [],
@@ -334,10 +371,14 @@ export function intelligence(
     await Promise.all(
       [...new Set(providers)]
         .sort((a, b) => providerNames.indexOf(a) - providerNames.indexOf(b))
-        .map(async (p) => [p, await get(p, address, force, localOnly)]),
+        .map(async (p) => [p, await get(p, address, force, localOnly, date)]),
     ).then((results) => {
       for (const [p, { data, status, at }] of results) {
-        if (!localOnly && status !== "Disabled") {
+        if (
+          !localOnly &&
+          status !== "Disabled" &&
+          (p !== "ExoneraTor" || date)
+        ) {
           const key = p + " cache";
           health[key] = (health[key] || 0) + Number(status === "Cached");
           health[p + " checks"] = (health[p + " checks"] || 0) + 1;
@@ -347,7 +388,7 @@ export function intelligence(
           output.providers.push(p);
           output.observations[p] = { at };
           for (let [k, v] of Object.entries(data)) {
-            if (k === "ipinfoPlus") continue;
+            if (k === "ipinfoPlus" || k === "anonymous") continue;
             if (
               [
                 "vpn",

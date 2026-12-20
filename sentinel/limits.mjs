@@ -28,8 +28,12 @@ export function requestBudget(
   );
   let lastCleanup = 0;
   const sessions = new Map();
+  let keyless = false;
   function state(service, now, includeCounts) {
-    const limits = settings()[service];
+    const limits = { ...settings()[service] };
+    if (keyless && service === "ProxyCheck")
+      for (const k of ["day", "week", "month"])
+        limits[k] = Math.min(limits[k], quotaDefaults.ProxyCheck[k]);
     let until = paused.get(service)?.until || 0;
     const used = {};
     let disabled = false;
@@ -42,7 +46,12 @@ export function requestBudget(
         if (row) until = Math.max(until, row.at + span);
       }
     }
-    return { disabled, until: until > now ? until : 0, used };
+    return {
+      disabled,
+      until: until > now ? until : 0,
+      used,
+      ...(keyless && service === "ProxyCheck" && { limits }),
+    };
   }
   function take(service) {
     const now = clock();
@@ -66,7 +75,10 @@ export function requestBudget(
       h.get("x-ratelimit-remaining") ?? h.get("ratelimit-remaining");
     const spent =
       remaining !== null && remaining.trim() !== "" && Number(remaining) === 0;
-    const limited = res.status === 429 || spent;
+    const limited =
+      res.status === 429 ||
+      spent ||
+      (service === "ipapi.is" && res.status === 403);
     let until = 0;
     if (retry)
       until = /^\d+$/.test(retry.trim())
@@ -84,6 +96,9 @@ export function requestBudget(
       wait.run(service, Math.min(Math.ceil(until), 8640000000000000));
   }
   return {
+    setKeylessProxyCheck(value) {
+      keyless = value;
+    },
     take,
     observe,
     usage() {

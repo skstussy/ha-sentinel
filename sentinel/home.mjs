@@ -2,7 +2,7 @@ import { assessment, ipTools } from "./iptools.mjs";
 import { worse } from "./centre.mjs";
 import { quiet, due, snapshot } from "./operations.mjs";
 import { addressKind, parseLog } from "./security.mjs";
-import { providerTestIP } from "./shared.mjs";
+import { providerTestIP, historicalTestDay } from "./shared.mjs";
 import { requestBudget } from "./limits.mjs";
 import { geoDatabases } from "./geo.mjs";
 import { intelligence } from "./intel.mjs";
@@ -461,7 +461,13 @@ export async function connect(store, health, env, opts) {
       if (provider === "MaxMind") status = await geo.testAccess();
       else if (provider === "GeoLite2") status = geo.testFiles(providerTestIP);
       else {
-        const result = await intel(providerTestIP, [provider]);
+        const result = await intel(
+          providerTestIP,
+          [provider],
+          false,
+          false,
+          provider === "ExoneraTor" ? historicalTestDay : undefined,
+        );
         status = result.diagnostics[provider];
       }
       return {

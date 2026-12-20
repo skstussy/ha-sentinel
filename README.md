@@ -23,7 +23,7 @@ All screenshots use isolated simulated data. [Mobile](docs/mobile.png) · [Inter
 
 ![Midnight Sentinel with a local map and simulated alerts](docs/midnight.png)
 
-## Upgrading to 2.0.3
+## Upgrading to 2.0.4
 
 Back up Sentinel first. In Home Assistant, update **HA Sentinel** under **Settings → Apps** and update the companion separately in HACS. Restart Home Assistant after the HACS change. Open **System Health** in Sentinel to check both versions. Companion snapshots must be enabled for the version check. An older companion or a stale signal displays as unconfirmed.
 
@@ -32,6 +32,19 @@ Back up Sentinel first. In Home Assistant, update **HA Sentinel** under **Settin
 - **Investigation Centre** keeps the original evidence, decision history and notes for each source. Add known devices, network labels or IP and ASN watches. A device match never unblocks or trusts a source.
 - **Attack Map → Historical replay → Explore & compare** compares periods, filters the calendar and saves annotated replay positions on the current device.
 - **Notifications** offers a generic delivery test, mobile address masking, grouped alerts and optional first-seen and reputation alerts. External checks require explicit provider setup. [Privacy and operating details](sentinel/DOCS.md#investigation-centre)
+
+## Free VPN, proxy and Tor checks
+
+New providers start disabled. Existing settings and reviews survive the upgrade. Open **Settings → Intelligence providers**, choose **Active OSINT**, select only the services you want and save. **Test Provider** uses a fixed public test address. Repeat a successful check to verify the cache.
+
+- **X4BNet** downloads shared VPN ranges on demand. Matching happens locally. No key or per-address disclosure is required.
+- **[ProxyCheck](https://proxycheck.io/api/)** works without a key for up to 100 queries a day. A free account supports up to 1,000. Sentinel starts at 100.
+- **[ipapi.is](https://ipapi.is/developers.html)** requires a free lookup key for privacy flags. Sentinel starts at 100 daily queries with a ceiling of 1,000.
+- **[ExoneraTor](https://metrics.torproject.org/exonerator.html)** checks historical Tor relay records. Open **IP Tools → Run local tools → Historical Tor check**, choose a retained event or ban date and confirm. Results cover the UTC date plus or minus one day. A service outage leaves the result unknown.
+
+Enter optional `proxycheck` and `ipapi_is` keys under **Settings → Apps → HA Sentinel → Configuration**, save and restart Sentinel. Each enabled online lookup sends the public IP to that service. ExoneraTor also receives the chosen date and runs only on request. **Settings → Request limits** controls rolling quotas and cache lifetimes. See [network privacy](sentinel/DOCS.md#network-privacy) for details.
+
+Open a source in **Command Center**, **Investigation Centre** or **Historical replay** and expand its anonymity summary to compare provider votes. IP Tools checks appear separately from the original evidence. A flag describes an address and cannot identify the person who used it. No new permission or automatic blocking is involved.
 
 ## IP Tools
 

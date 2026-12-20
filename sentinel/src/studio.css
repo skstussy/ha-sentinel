@@ -651,3 +651,37 @@ html[data-calm="true"]
     animation: surfaceIn 0.28s ease-out;
   }
 }
+
+.signalScore {
+  min-width: 0;
+  border-block-start: 1px solid
+    color-mix(in srgb, currentColor 16%, transparent);
+  padding-block: 6px;
+}
+.signalScore summary {
+  font-weight: 650;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.signalGrid {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr));
+  margin: 8px 0;
+}
+.signalGrid > div {
+  display: grid;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  border-inline-start: 3px solid var(--subtle);
+}
+.signalGrid [data-status="Confirmed"] {
+  border-color: #ef626b;
+}
+.signalGrid [data-status="Suspected"] {
+  border-color: #e2a236;
+}
+.signalGrid [data-status="Conflicting"] {
+  border-color: #a387ef;
+}

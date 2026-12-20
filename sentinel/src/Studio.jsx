@@ -482,7 +482,7 @@ export function Health({ state }) {
         </p>
       )}
       {Object.entries(usage || {}).map(([p, u]) => {
-        const caps = c.quotas[p],
+        const caps = u.limits || c.quotas[p],
           hits = h[p + " cache"] || 0,
           total = h[p + " checks"] || 0;
         return (

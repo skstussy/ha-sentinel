@@ -21,6 +21,10 @@ function verdict(provider, row) {
     VirusTotal: ["malicious"],
     GreyNoise: ["noise"],
     Tor: ["tor"],
+    X4BNet: ["vpn"],
+    ProxyCheck: ["vpn", "proxy", "tor", "cloud"],
+    "ipapi.is": ["vpn", "proxy", "tor", "cloud", "relay"],
+    ExoneraTor: ["historicalRelay", "historicalExit"],
     IPinfo: ["vpn", "proxy", "tor", "relay"],
   };
   if (!Object.hasOwn(keys, provider)) return;
@@ -33,6 +37,14 @@ function verdict(provider, row) {
         : typeof v === "boolean"
     )
       fields[k] = v;
+  }
+  if (provider === "ExoneraTor") {
+    if (
+      typeof fields.historicalRelay !== "boolean" ||
+      !/^\d{4}-\d\d-\d\d$/.test(row.historyDate)
+    )
+      return;
+    fields.historyDate = row.historyDate;
   }
   if (Object.keys(fields).length) return fields;
 }
@@ -90,7 +102,7 @@ export function database(
       target,
     );
   const hub = centre(db, audit, () => config);
-  // Save only the numeric/boolean verdicts. Cache hits retain the original timestamp.
+  // Save typed verdicts and, for ExoneraTor, the date searched. Cache hits retain the original timestamp.
   const saveSignal = q("INSERT OR IGNORE INTO reputation VALUES (?,?,?,?)");
   // Manual checks must never trigger a watch alert or change its baseline.
   const pin = q("INSERT OR IGNORE INTO manual_verdicts VALUES (?,?,?,?,?)");
@@ -138,17 +150,8 @@ export function database(
   function remember(address, observations) {
     if (!observations || demo || addressKind(address) !== "public") return;
     for (const [provider, row] of Object.entries(observations)) {
-      if (
-        !["AbuseIPDB", "VirusTotal", "GreyNoise", "Tor"].includes(provider) ||
-        !Number.isSafeInteger(row?.at)
-      )
-        continue;
-      const fields = {};
-      for (const key of ["abuse", "reports", "malicious"])
-        if (Number.isFinite(row[key])) fields[key] = row[key];
-      for (const key of ["tor", "noise"])
-        if (typeof row[key] === "boolean") fields[key] = row[key];
-      if (Object.keys(fields).length)
+      const fields = verdict(provider, row);
+      if (fields)
         if (
           saveSignal.run(address, provider, row.at, JSON.stringify(fields))
             .changes
@@ -214,6 +217,21 @@ export function database(
       totals: snapshot({ db, sensors, config }, health, native).values,
       cases: cases.list(),
       files: hub.summary(),
+      manualSignals:
+        q(`WITH latest AS (SELECT ip,provider,MAX(at) at,data FROM manual_verdicts
+        WHERE provider IN ('Tor','IPinfo','ProxyCheck','ipapi.is','X4BNet','ExoneraTor')
+        GROUP BY ip,provider,json_extract(data,'$.historyDate'))
+        SELECT m.*, json_extract(c.data,'$.privacyService') service FROM latest m
+        LEFT JOIN provider_cache c ON c.address=m.ip AND c.service=m.provider
+        AND c.observed=m.at AND c.expires>?`)
+          .all(Date.now())
+          .map(({ ip, provider, at, data, service }) => ({
+            ip,
+            provider,
+            at,
+            ...JSON.parse(data),
+            ...(service && { privacyService: service }),
+          })),
       manualSources: q(
         "SELECT ip FROM manual_verdicts GROUP BY ip ORDER BY max(at) DESC",
       )

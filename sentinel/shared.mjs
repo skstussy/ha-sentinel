@@ -11,6 +11,10 @@ export const quotaCaps = {
   AbuseIPDB: { minute: 10, day: 1000, week: 7000, month: 31000 },
   VirusTotal: { minute: 4, day: 500, week: 3500, month: 15500 },
   GreyNoise: { minute: 1, day: 7, week: 50, month: 200 },
+  X4BNet: { minute: 2, day: 4, week: 28, month: 124 },
+  ProxyCheck: { minute: 10, day: 1000, week: 7000, month: 31000 },
+  "ipapi.is": { minute: 10, day: 1000, week: 7000, month: 31000 },
+  ExoneraTor: { minute: 1, day: 24, week: 168, month: 744 },
   Tor: { minute: 1, day: 24, week: 168, month: 744 },
   RDAP: { minute: 5, day: 500, week: 3500, month: 15500 },
   "Reverse DNS": { minute: 20, day: 1000, week: 7000, month: 31000 },
@@ -18,6 +22,8 @@ export const quotaCaps = {
 };
 export const quotaDefaults = {
   ...quotaCaps,
+  ProxyCheck: { minute: 5, day: 100, week: 700, month: 3100 },
+  "ipapi.is": { minute: 5, day: 100, week: 700, month: 3100 },
   IPinfo: { minute: 10, day: 100, week: 500, month: 1000 },
   GreyNoise: { minute: 1, day: 5, week: 30, month: 120 },
   MaxMind: { minute: 4, day: 8, week: 40, month: 160 },
@@ -31,10 +37,20 @@ export const providerNames = [
   "VirusTotal",
   "GreyNoise",
   "Tor",
+  "X4BNet",
+  "ProxyCheck",
+  "ipapi.is",
+  "ExoneraTor",
   "RDAP",
   "Reverse DNS",
 ];
 
+export const historicalTestDay = "2024-01-01";
+export function utcDay(time) {
+  return Number.isSafeInteger(time) && time > 0 && time < 8640000000000000
+    ? new Date(time).toISOString().slice(0, 10)
+    : undefined;
+}
 export const located = (e) =>
   Number.isFinite(e?.lat) &&
   Number.isFinite(e.lon) &&
@@ -83,6 +99,11 @@ export function networkEvidence(record) {
     if (!data) continue;
     const fields = {};
     if (
+      (data.vpn === true || data.proxy === true || data.relay === true) &&
+      typeof data.privacyService === "string"
+    )
+      fields.service = data.privacyService.slice(0, 80);
+    if (
       provider === "GeoLite2" &&
       ["GeoIP2-Anonymous-IP", "GeoIP-Anonymous-Plus"].includes(
         data.privacySource,
@@ -126,6 +147,27 @@ export function networkTags(rows) {
   return Object.entries(signalLabels)
     .filter(([key]) => rows.some((r) => r[key] === true))
     .map(([, label]) => label);
+}
+// Count distinct explicit votes for one signal. A country or ASN mismatch is never a vote.
+export function signalConfidence(rows, key) {
+  const sources = new Map();
+  for (const row of rows)
+    if (typeof row[key] === "boolean") sources.set(row.provider, row[key]);
+  const yes = [...sources.values()].filter(Boolean).length;
+  const total = sources.size;
+  return {
+    yes,
+    total,
+    label: !total
+      ? "Unknown"
+      : !yes
+        ? "No signal"
+        : yes < total
+          ? "Conflicting"
+          : yes > 1
+            ? "Confirmed"
+            : "Suspected",
+  };
 }
 // A ban is a separate observation. Never infer an attempt or use the lookup date as its time.
 export function replayHistory(events, items = []) {
@@ -294,6 +336,8 @@ export const defaults = {
   lon: 5,
   retention: 90,
   osintMode: "passive",
+  proxyMinutes: 15,
+  cleanMinutes: 60,
   cacheHours: 24,
   staleHours: 72,
   ipinfoPlus: false,

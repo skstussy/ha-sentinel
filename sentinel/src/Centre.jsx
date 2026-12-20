@@ -544,7 +544,12 @@ function Dossier({ ip, state, action, api, go, select }) {
         </span>
       </div>
       <SourceEvidence detail record={ban} context="Ban review" />
-      <SourceEvidence detail record={rows[0]} context="Latest event" />
+      <SourceEvidence
+        detail
+        record={rows[0] || (!ban ? { ip } : undefined)}
+        context="Latest event"
+        saved={!ban}
+      />
       {failed && (
         <p role="alert">
           Some local history could not be loaded. Counts may be incomplete.
@@ -628,11 +633,13 @@ function Dossier({ ip, state, action, api, go, select }) {
           <summary>Original evidence</summary>
           <SourceEvidence
             detail
+            saved={false}
             record={file.initial}
             context="Original ban review"
           />
           <SourceEvidence
             detail
+            saved={false}
             record={file.initial.event}
             context="Original event"
           />
@@ -765,7 +772,9 @@ export function Centre({ state, initial, action, api, go, masked }) {
                 onClick={() => select(a)}
               >
                 {a}
-                <SourceEvidence record={conflicts.get(a) || sources.get(a)} />
+                <SourceEvidence
+                  record={conflicts.get(a) || sources.get(a) || { ip: a }}
+                />
                 <small>{byIP.get(a) || "Unfiled"}</small>
               </button>
             ))}

@@ -250,6 +250,7 @@ test("provider tests are authenticated, isolated and share real quota and cache 
     IPINFO_TOKEN: "mock-only",
     GREYNOISE_KEY: "mock-only",
     VIRUSTOTAL_KEY: "mock-only",
+    IPAPI_IS_KEY: "mock-only",
     GEOLITE_CITY: join(dir, "missing-city"),
     GEOLITE_ASN: join(dir, "missing-asn"),
   };
@@ -285,6 +286,26 @@ test("provider tests are authenticated, isolated and share real quota and cache 
         return json({ country: "US" });
       case "api.greynoise.io":
         return json({ noise: false });
+      case "raw.githubusercontent.com":
+        return new Response("1.1.1.0/24");
+      case "proxycheck.io":
+        return json({
+          status: "ok",
+          [providerTestIP]: { detections: { vpn: false } },
+        });
+      case "api.ipapi.is":
+        return json({
+          ip: providerTestIP,
+          is_vpn: true,
+          vpn: { service: "Test tunnel" },
+        });
+      case "metrics.torproject.org":
+        assert.equal(url.searchParams.get("timestamp"), "2024-01-01");
+        return new Response(
+          "Result is negative We did not find IP address " +
+            providerTestIP +
+            " on or within a day of 2024-01-01.",
+        );
       case "check.torproject.org":
         return new Response("1.1.1.1");
       case "data.iana.org":
@@ -373,7 +394,7 @@ test("provider tests are authenticated, isolated and share real quota and cache 
       assert.equal(calls.length, count);
     }
     const after = await state();
-    assert.equal(calls.length, 8);
+    assert.equal(calls.length, 12);
     assert.ok(calls.includes(providerTestIP));
     assert.equal(after.usage.AbuseIPDB.used.minute, 1);
     assert.ok(after.usage.AbuseIPDB.until);
@@ -446,7 +467,7 @@ test("HA WebSocket handshake, reconnect, warnings, native bans, six sensors and 
         send({
           id: m.id,
           type: "event",
-          event: { event_type: m.event_type, data: { version: "2.0.3" } },
+          event: { event_type: m.event_type, data: { version: "2.0.4" } },
         });
       }
       if (m.event_type === "system_log_event") {
@@ -492,7 +513,7 @@ test("HA WebSocket handshake, reconnect, warnings, native bans, six sensors and 
     const response = await listenForTest();
     const updated = await response.json();
     assert.equal(updated.policy[0].status, "native");
-    assert.equal(updated.health.companionVersion, "2.0.3");
+    assert.equal(updated.health.companionVersion, "2.0.4");
     assert.ok(updated.health.companionSeen > 0);
     for (const peer of socket.clients) peer.close();
     for (let i = 0; i < 180 && backend.store.source(source).length < 4; i++)
