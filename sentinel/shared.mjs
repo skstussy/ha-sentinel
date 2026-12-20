@@ -22,6 +22,8 @@ export const quotaDefaults = {
   GreyNoise: { minute: 1, day: 5, week: 30, month: 120 },
   MaxMind: { minute: 4, day: 8, week: 40, month: 160 },
 };
+// Tests never accept an event, target address or URL from the client.
+export const providerTestIP = "8.8.8.8";
 export const providerNames = [
   "GeoLite2",
   "IPinfo",

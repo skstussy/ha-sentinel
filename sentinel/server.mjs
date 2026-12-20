@@ -1,3 +1,4 @@
+import { providerNames } from "./shared.mjs";
 import { saveBackup } from "./vault.mjs";
 import express from "express";
 import compression from "compression";
@@ -252,6 +253,24 @@ export async function makeApp(env = process.env, args = process.argv) {
     res.end();
   });
   app.post("/api/action", async (req, res) => {
+    if (req.body?.action === "test-provider") {
+      if (!live)
+        return res.status(400).json({ error: "Disabled in demo mode." });
+      const { provider } = req.body;
+      if (
+        (!providerNames.includes(provider) && provider !== "MaxMind") ||
+        Object.keys(req.body).length !== 2
+      )
+        return res
+          .status(400)
+          .json({ error: "Choose one supported provider." });
+      if (provider !== "MaxMind" && !store.config.providers.includes(provider))
+        return res
+          .status(400)
+          .json({ error: "Enable and save this provider first." });
+      const result = await live.testProvider(provider);
+      return res.json(result);
+    }
     if (req.body?.action === "check-geo") {
       if (!live)
         return res.status(400).json({ error: "Disabled in demo mode." });

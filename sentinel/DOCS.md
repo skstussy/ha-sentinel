@@ -111,6 +111,25 @@ External lookups are off by default. In Settings enable only providers whose dis
 
 Only public unicast addresses qualify for lookups. Remote queries disclose the address to the selected service except for the bulk Tor list. No active remote probing or application telemetry is used. Remote results use a bounded memory cache for 24 hours or one hour for Tor. Local GeoLite2 searches use the active files. Disabling a provider stops new lookups and keeps retained evidence. Location describes an approximate network origin. A provider tag does not prove identity or wrongdoing.
 
+## Test a provider
+
+1. In live mode, configure any required key in **Settings → Apps → HA Sentinel → Configuration** and restart the app. For example, create a key on the [AbuseIPDB API keys page](https://www.abuseipdb.com/account/api/keys) and enter it in the `abuseipdb` field. Keep credentials out of screenshots, chat and repository files.
+2. Open **Sentinel → Settings → Intelligence providers**. Check the provider and save. Only enable services you want to use for future event lookups. Save any limit changes before testing. A paused service cannot make requests.
+3. Select **Test Provider** beside the service. The result appears on its row with elapsed server time. Check **Request limits** for actual usage. Tests use the same saved budgets, caches and server cooldowns as event lookups.
+
+| Service | What the test does |
+| --- | --- |
+| GeoLite2 | Reads City and ASN separately on this device. A readable file can have no matching record. |
+| IPinfo, AbuseIPDB, VirusTotal, GreyNoise | Requests information about the fixed public resolver address `8.8.8.8`. AbuseIPDB uses the check endpoint only. |
+| Reverse DNS | Asks the configured resolver for the PTR record of the same address. |
+| RDAP | Uses the same address. The initial registry discovery and lookup each count as a request. |
+| Tor | Checks the address against the exit list, downloading the list only when needed. |
+| MaxMind | Requires configured daily updates. Checks access to the City download with a HEAD request. It does not download or replace files. Use **Check databases** for updates. |
+
+**Checked** means a lookup returned usable data. Repeat a successful remote lookup to verify **Cached**. A cache hit does not contact the service or revalidate credentials. Cached lookups last up to 24 hours (one hour for Tor) and clear at restart. The MaxMind access check uses a request each time. **Access denied** means the service refused access. Check the key and plan. **No match** means there was no usable record. **Rate limited** shows when to retry if known. A failed request can still count toward the provider budget.
+
+Tests do not use saved event addresses, submit reports, create or update events, trigger alerts, change blocking rules or affect monitoring statistics and Home Assistant snapshots. Only service health, request accounting, caches and operational diagnostics can change. Demo mode makes no provider calls.
+
 ## Provider request budgets
 
 Under **Settings → Request limits**, choose each provider and save limits at or below the displayed ceilings. Use **Reset** and save to return to defaults. Resetting settings never erases usage. Any zero pauses new requests for that service. All enabled providers share the same controls for automatic events, investigations and forced refreshes. A manual refresh can bypass a cached result but cannot bypass a limit. Counters include failures. Cached reads and local GeoLite2 lookups make no new requests.

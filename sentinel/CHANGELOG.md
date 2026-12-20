@@ -1,3 +1,9 @@
+# 1.7.0
+
+- Test each enabled intelligence provider from Settings without a failed login or changes to incident statistics.
+- See response time, cache hits, access failures and retry times. Tests share existing request limits and cooldowns.
+- Check local City and ASN reads separately and verify managed MaxMind access without replacing files.
+
 # 1.6.0
 
 - Configure per-service limits, see usage and respect server cooldowns across restarts.

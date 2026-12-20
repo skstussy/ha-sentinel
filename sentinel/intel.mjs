@@ -142,7 +142,7 @@ export function intelligence(
         };
       }
       case "Tor": {
-        if (!exits || Date.now() > expiry) {
+        if (!exits || Date.now() >= expiry) {
           const raw = await fetchData(
             "https://check.torproject.org/torbulkexitlist",
             {},
@@ -189,6 +189,14 @@ export function intelligence(
     if (p in keys && !keys[p]) return { status: "Missing key" };
     if (!force && entry?.until > now) return { ...entry, status: "Cached" };
     if (pending.has(k)) return pending.get(k);
+    // Tor reuses a single list across all addresses. A newly tested address
+    // can be a cache hit even when it has no per-address entry.
+    if (p === "Tor" && exits && now < expiry)
+      return {
+        data: { tor: exits.has(address) },
+        at: expiry - 3600000,
+        status: "Cached",
+      };
     const job = lookup(p, address)
       .then((result) => {
         health[p] = "Available";
@@ -196,7 +204,7 @@ export function intelligence(
         const value = {
           data: result,
           at: now,
-          until: now + (p === "Tor" ? 3600000 : day),
+          until: p === "Tor" ? expiry : now + day,
         };
         cache.set(k, value);
         return { ...value, status: "Checked" };

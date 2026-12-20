@@ -205,6 +205,10 @@ test("all eight adapters work together with controlled responses and protect loc
   assert.equal(result.malicious, 2);
   assert.equal(result.abuse, 23);
   assert.equal(calls.length, 9);
+  const tor = await intel("1.1.1.1", ["Tor"]);
+  assert.equal(tor.diagnostics.Tor, "Cached");
+  assert.equal(tor.tor, true);
+  assert.equal(calls.length, 9);
 });
 async function isolated(t) {
   const dir = await mkdtemp(join(tmpdir(), "sentinel-geo-"));
@@ -245,11 +249,13 @@ test(
     );
     await copyFile(fixture("ASN"), env.GEOLITE_ASN);
     await geo.check();
+    assert.equal(geo.testFiles(address), "City unavailable · ASN matched");
     const partial = await intel(address, ["GeoLite2"]);
     assert.equal(partial.asn, 29518);
     assert.equal(partial.cc, undefined);
     await copyFile(fixture("City"), env.GEOLITE_CITY);
     await geo.check();
+    assert.equal(geo.testFiles(address), "City matched · ASN matched");
     const full = await intel(address, ["GeoLite2"]);
     assert.equal(full.city, "Linköping");
     assert.equal(full.accuracyKm, 76);
@@ -322,6 +328,15 @@ test(
     assert.equal(geo.lookup(address).asn, 29518);
     await geo.check();
     assert.equal(health["City update"], "Rate limited");
+    assert.equal(await geo.testAccess(), "Rate limited");
+    clock += day;
+    const previous = requests;
+    assert.deepEqual(await Promise.all([geo.testAccess(), geo.testAccess()]), [
+      "Access verified",
+      "Access verified",
+    ]);
+    assert.equal(requests - previous, 2); // One HEAD with one storage redirect.
+    assert.equal(gets, 2);
     clock += day;
     await geo.check();
     assert.equal(gets, 2);
@@ -353,6 +368,7 @@ test("missing update credentials and default manual mode never initiate a downlo
     () => count++,
   );
   await geo.check();
+  assert.equal(await geo.testAccess(), "Missing credentials");
   geo.stop();
   assert.equal(count, 0);
   assert.match(health["Database updates"], /Missing/);

@@ -47,6 +47,12 @@ Start with **GeoLite2** to look up a public address locally. City gives an appro
 
 **Test without adding a failed login.** Open **IP Intelligence → Isolated test mode**, pick a scenario and run it. The simulation stays in the browser. To remove a previously recorded test from the totals, open its event and choose **Archive test**. Only documentation addresses are eligible. [Restore and retention details](sentinel/DOCS.md#exclude-a-test-from-monitoring)
 
+## Test a provider
+
+Open the live app and go to **Settings → Intelligence providers**. Enable the provider you want to use, save changes, then select **Test Provider** on its row. For services that need a key, enter it in the HA app configuration and restart Sentinel first. Enabling a remote provider also permits lookups for future public source IPs.
+
+For AbuseIPDB, look for **Checked** and the response time. Select **Test Provider** again to see **Cached** without spending another request. A first result of **Cached** means the lookup was already available. Tests use a fixed public IP or a service-specific check. They leave events, alerts, incident counts and dashboard statistics untouched. [Test results and privacy](sentinel/DOCS.md#test-a-provider)
+
 ## Request limits
 
 Open **Settings → Request limits** in the Sentinel app, expand a provider, set its minute, 24-hour, 7-day and 31-day limits, and save. Use zero in any window to pause that provider. Budgets apply to background activity and manual lookups together. Counters and provider cooldowns survive restarts. Leave room for other tools that use the same account. [Default budgets and provider policies](sentinel/DOCS.md#provider-request-budgets)

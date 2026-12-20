@@ -121,7 +121,7 @@ export async function geoDatabases(
     }
   }
   await reload();
-  async function request(kind, method) {
+  async function request(kind, method, timeout = 120000) {
     const url =
       "https://download.maxmind.com/geoip/databases/GeoLite2-" +
       kind +
@@ -129,7 +129,7 @@ export async function geoDatabases(
     const options = {
       method,
       redirect: "manual",
-      signal: AbortSignal.timeout(120000),
+      signal: AbortSignal.timeout(timeout),
     };
     budget.take("MaxMind");
     let res = await fetcher(url, {
@@ -220,11 +220,52 @@ export async function geoDatabases(
       });
     return pending;
   }
+  let testing;
+  async function probe() {
+    try {
+      // Authenticate against the real download endpoint without installing files.
+      const response = await request("City", "HEAD", 8000);
+      return Number.isFinite(Date.parse(response.headers.get("last-modified")))
+        ? "Access verified"
+        : "Missing database timestamp";
+    } catch (e) {
+      if (e.message === "Rate limited" || e.message === "HTTP 429")
+        return "Rate limited";
+      if (/^HTTP (401|403)$/.test(e.message)) return "Access denied";
+      return e.name === "TimeoutError" ? "Timed out" : "Unavailable";
+    }
+  }
   const timer = setInterval(check, day);
   timer.unref();
   if (automatic) void check();
   return {
     check,
+    testAccess() {
+      if (!enabled) return "Updates disabled";
+      if (!configured) return "Missing credentials";
+      if (pending) return "Update in progress";
+      testing ??= probe().finally(() => {
+        testing = null;
+      });
+      return testing;
+    },
+    testFiles(address) {
+      return editions
+        .map((kind) => {
+          if (!active[kind]) return kind + " unavailable";
+          try {
+            return (
+              kind +
+              (active[kind].reader.get(address)
+                ? " matched"
+                : " read, no match")
+            );
+          } catch {
+            return kind + " read failed";
+          }
+        })
+        .join(" · ");
+    },
     stop() {
       stopped = true;
       clearInterval(timer);

@@ -510,6 +510,44 @@ summary {
 .localData a {
   text-decoration: underline;
 }
+.providerRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.settings .providerRow label {
+  margin: 0;
+  justify-content: flex-start;
+  font-weight: 600;
+}
+.providerRow small,
+.providerStatus {
+  color: var(--subtle);
+  line-height: 1.55;
+}
+.providerStatus:not(:empty) {
+  grid-column: 1 / -1;
+  font-size: 13px;
+  margin-top: 6px;
+}
+.providerStatus strong {
+  color: var(--ink);
+}
+.providerStatus .passed {
+  color: var(--accent);
+}
+@media (max-width: 500px) {
+  .providerRow {
+    grid-template-columns: 1fr;
+    row-gap: 8px;
+  }
+  .providerRow button {
+    min-height: 42px;
+  }
+}
 .rateSettings details {
   padding: 12px 0;
   border-top: 1px solid var(--line);

@@ -11,6 +11,111 @@ import { Mask } from "./Customize";
 import { World } from "./Map";
 import { Flag, Badge } from "./ui";
 
+const testHints = {
+  GeoLite2: "Local City and ASN files",
+  MaxMind: "Checks access without downloading files",
+  Tor: "Exit list · 1-hour cache",
+  RDAP: "Registry lookup · up to 2 requests · 24-hour cache",
+};
+
+export function ProviderRow({
+  name,
+  enabled,
+  onToggle,
+  demo,
+  dirty,
+  paused,
+  health,
+  action,
+}) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  const updater = name === "MaxMind";
+  const inactive = updater
+    ? health["Database updates"] !== "Daily checks enabled"
+    : !enabled;
+  const reason = demo
+    ? "Unavailable in demo mode"
+    : dirty
+      ? "Save changes before testing"
+      : inactive
+        ? updater
+          ? "Requires configured daily updates"
+          : "Enable and save to test"
+        : paused
+          ? "Paused in Request limits"
+          : health[name] === "No key"
+            ? "Add a key and restart Sentinel"
+            : "";
+  async function run() {
+    setBusy(true);
+    setResult(null);
+    try {
+      setResult(
+        (await action("test-provider", { provider: name })) || {
+          status: "Test failed",
+        },
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  const ok = [
+    "Checked",
+    "Cached",
+    "Access verified",
+    "City matched · ASN matched",
+  ].includes(result?.status);
+  return (
+    <div className="providerRow">
+      <div>
+        {updater ? (
+          <strong>{name}</strong>
+        ) : (
+          <label>
+            <input
+              type="checkbox"
+              disabled={demo}
+              checked={enabled}
+              onChange={(e) => onToggle(e.target.checked)}
+            />
+            {name}
+          </label>
+        )}
+        <small>{testHints[name] ?? "24-hour cache"}</small>
+      </div>
+      <button
+        type="button"
+        className="btn"
+        disabled={!!reason || busy}
+        title={reason || undefined}
+        aria-label={"Test Provider · " + name}
+        onClick={run}
+      >
+        <FlaskConical />
+        {busy ? "Testing…" : "Test Provider"}
+      </button>
+      <div role="status" className="providerStatus">
+        {reason
+          ? !demo && (!inactive || updater) && reason
+          : result && (
+              <>
+                <strong className={ok ? "passed" : ""}>{result.status}</strong>
+                {result.elapsedMs != null && " · " + result.elapsedMs + " ms"}
+                {!!result.retryAt &&
+                  " · Retry after " + new Date(result.retryAt).toLocaleString()}
+                {result.status === "Checked" &&
+                  " · Test again to verify the cache"}
+                {result.status === "Cached" && " · No new request"}
+                {result.status === "Access denied" &&
+                  " · Check credentials and plan access"}
+              </>
+            )}
+      </div>
+    </div>
+  );
+}
+
 export function RateSettings({ limits, usage, change, demo }) {
   const periods = {
     minute: "Minute",

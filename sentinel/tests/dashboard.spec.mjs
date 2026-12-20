@@ -92,6 +92,73 @@ test("standalone authenticated empty state, private metadata and logout", async 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+test("provider buttons use saved settings and cache without recording failures", async ({
+  page: p,
+}) => {
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { once } = await import("node:events");
+  const { makeApp } = await import("../server.mjs");
+  const root = mkdtempSync(join(tmpdir(), "sentinel-providers-"));
+  const env = {
+    ADMIN_PASSWORD: "test-only-password-1234",
+    DATA_DIR: root,
+    ABUSEIPDB_KEY: "mock-only",
+  };
+  await p.locator("nav").getByText("Settings").click();
+  const buttons = p.getByRole("button", { name: /^Test Provider/ });
+  await expect(buttons).toHaveCount(9);
+  await expect(p.locator(".providerRow button:enabled")).toHaveCount(0);
+  const result = await p.request.post("/api/action", {
+    headers: { "X-Sentinel": "1" },
+    data: { action: "test-provider", provider: "AbuseIPDB" },
+  });
+  expect(result.status()).toBe(400);
+  const app = await makeApp(env, []);
+  const server = app.app.listen(0, "127.0.0.1");
+  const realFetch = globalThis.fetch;
+  let calls = 0;
+  try {
+    await once(server, "listening");
+    globalThis.fetch = async (url) => {
+      if (new URL(url).hostname !== "api.abuseipdb.com")
+        throw Error("Unexpected host");
+      calls++;
+      return Response.json({ data: { abuseConfidenceScore: 0 } });
+    };
+    await p.goto("http://127.0.0.1:" + server.address().port);
+    await p.getByPlaceholder("Administrator password").fill(env.ADMIN_PASSWORD);
+    await p.getByText("Sign in").click();
+    await p.locator("nav").getByText("Settings").click();
+    const button = p.getByRole("button", { name: "Test Provider · AbuseIPDB" });
+    const row = p.locator(".providerRow").filter({ has: button });
+    await expect(button).toBeDisabled();
+    await p.getByRole("checkbox", { name: "AbuseIPDB", exact: true }).check();
+    await expect(row).toContainText("Save changes before testing");
+    await p.getByText("Save changes", { exact: true }).click();
+    await expect(button).toBeEnabled();
+    await button.click();
+    await expect(row).toContainText("Checked");
+    await expect(p.locator(".rateSettings")).toContainText(
+      "AbuseIPDB · 1 / 1000",
+    );
+    await p.setViewportSize({ width: 360, height: 780 });
+    await button.click();
+    await expect(row).toContainText("Cached");
+    await expect(row).toContainText("No new request");
+    expect(await row.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+    expect(calls).toBe(1);
+    expect(app.store.sensors().failed_logins).toBe(0);
+  } finally {
+    globalThis.fetch = realFetch;
+    server.close();
+    app.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 test("local IP investigation, diagnostics and private report", async ({
   page: p,
 }) => {
@@ -136,6 +203,11 @@ test("local IP investigation, diagnostics and private report", async ({
     await expect.poll(() => app.store.config.providers).toEqual(["GeoLite2"]);
     await expect.poll(() => app.store.config.quotas.VirusTotal.minute).toBe(2);
     await expect(vt).toContainText("Paused");
+    await p.getByRole("button", { name: "Test Provider · GeoLite2" }).click();
+    await expect(p.locator(".providerStatus").first()).toContainText(
+      /City .* · ASN /,
+    );
+    expect(app.store.sensors().failed_logins).toBe(1);
     await p.locator("nav").getByText("Overview").click();
     await p.locator(".feed .event").first().click();
     await p

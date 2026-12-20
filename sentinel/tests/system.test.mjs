@@ -16,7 +16,14 @@ import {
   metadata,
   cleanNote,
 } from "../security.mjs";
-import { day, defaults, classify } from "../shared.mjs";
+import { Resolver } from "node:dns/promises";
+import {
+  day,
+  defaults,
+  classify,
+  providerNames,
+  providerTestIP,
+} from "../shared.mjs";
 import { database } from "../store.mjs";
 import { intelligence } from "../intel.mjs";
 import { makeApp } from "../server.mjs";
@@ -229,6 +236,157 @@ test("login, CSRF, protected sources, expiry, proxy check, trust and rollback", 
     assert.equal((await check()).status, 204);
     assert.equal((await call("/api/logout", {}, auth)).status, 200);
     assert.equal((await call("/api/state", undefined, auth)).status, 401);
+  } finally {
+    server.close();
+    backend.close();
+  }
+});
+test("provider tests are authenticated, isolated and share real quota and cache paths", async (t) => {
+  const dir = temp(t);
+  const env = {
+    DATA_DIR: dir,
+    ADMIN_PASSWORD: "local-test-password",
+    ABUSEIPDB_KEY: "mock-only",
+    IPINFO_TOKEN: "mock-only",
+    GREYNOISE_KEY: "mock-only",
+    VIRUSTOTAL_KEY: "mock-only",
+    GEOLITE_CITY: join(dir, "missing-city"),
+    GEOLITE_ASN: join(dir, "missing-asn"),
+  };
+  let throttled = false;
+  const localFetch = fetch,
+    calls = [];
+  t.mock.method(Resolver.prototype, "reverse", async (ip) => {
+    calls.push(ip);
+    return ["example.invalid"];
+  });
+  t.mock.method(globalThis, "fetch", async (target, options) => {
+    const url = new URL(target);
+    calls.push(url.hostname);
+    const json = Response.json;
+    switch (url.hostname) {
+      case "api.abuseipdb.com":
+        assert.equal(url.searchParams.get("ipAddress"), providerTestIP);
+        assert.equal(url.pathname, "/api/v2/check");
+        assert.equal(options.headers.Key, env.ABUSEIPDB_KEY);
+        return json({
+          data: { abuseConfidenceScore: 0, isp: "raw-vendor-data" },
+        });
+      case "www.virustotal.com":
+        return json({ data: { attributes: { asn: 123 } } });
+      case "ipinfo.io":
+        if (!throttled) {
+          throttled = true;
+          return new Response(null, {
+            status: 429,
+            headers: { "Retry-After": "90" },
+          });
+        }
+        return json({ country: "US" });
+      case "api.greynoise.io":
+        return json({ noise: false });
+      case "check.torproject.org":
+        return new Response("1.1.1.1");
+      case "data.iana.org":
+        return json({
+          services: [[["8.0.0.0/8"], ["https://registry.example/"]]],
+        });
+      case "registry.example":
+        return json({ name: "Example" });
+      default:
+        throw Error("Unexpected host");
+    }
+  });
+  const backend = await makeApp(env, []),
+    server = createServer(backend.app);
+  try {
+    const base = await listen(server);
+    let cookie = "";
+    const post = (data, path = "/api/action") =>
+      localFetch(base + path, {
+        method: "POST",
+        headers: {
+          "X-Sentinel": "1",
+          "Content-Type": "application/json",
+          cookie,
+        },
+        body: JSON.stringify(data),
+      });
+    const state = async () =>
+      (await localFetch(base + "/api/state", { headers: { cookie } })).json();
+    const run = (provider, extra) =>
+      post({ action: "test-provider", provider, ...extra });
+    const check = async (provider) => {
+      const response = await run(provider);
+      assert.equal(response.status, 200);
+      const result = await response.json();
+      assert.ok(result.elapsedMs >= 0);
+      assert.doesNotMatch(
+        JSON.stringify(result),
+        /mock-only|raw-vendor-data|8\.8\.8\.8/,
+      );
+      return result.status;
+    };
+    assert.equal((await run("AbuseIPDB")).status, 401);
+    const login = await post({ password: env.ADMIN_PASSWORD }, "/api/login");
+    cookie = login.headers.get("set-cookie").split(";")[0];
+    for (const name of ["AbuseIPDB", "unknown", "constructor", null, ["Tor"]])
+      assert.equal((await run(name)).status, 400);
+    assert.equal(await check("MaxMind"), "Updates disabled");
+    const config = structuredClone(backend.store.config);
+    config.providers = providerNames;
+    config.quotas.AbuseIPDB.minute = 1;
+    config.quotas.IPinfo.day = 0;
+    config.notify = config.trigger = true;
+    const save = async () =>
+      assert.equal((await post({ action: "settings", config })).status, 200);
+    await save();
+    assert.equal((await run("AbuseIPDB", { ip: "1.1.1.1" })).status, 400);
+    assert.equal(await check("IPinfo"), "Rate limited");
+    assert.equal(await check("GeoLite2"), "City unavailable · ASN unavailable");
+    assert.deepEqual(calls, []);
+    config.quotas.IPinfo.day = 100;
+    await save();
+    // Real HTTP cooldowns must block subsequent tests even after a limit edit.
+    const denied = await (await run("IPinfo")).json();
+    assert.equal(denied.status, "Rate limited");
+    assert.ok(denied.retryAt > Date.now());
+    await save();
+    assert.equal(await check("IPinfo"), "Rate limited");
+    assert.equal(calls.length, 1);
+    backend.store.db
+      .prepare("UPDATE provider_wait SET until=0 WHERE service=?")
+      .run("IPinfo");
+    calls.length = 0;
+    backend.store.record({ ip: providerTestIP, method: "Web login" });
+    const before = await state();
+    for (const provider of providerNames.slice(1)) {
+      assert.equal(await check(provider), "Checked", provider);
+      const count = calls.length;
+      assert.equal(await check(provider), "Cached", provider);
+      assert.equal(calls.length, count);
+    }
+    const after = await state();
+    assert.equal(calls.length, 8);
+    assert.ok(calls.includes(providerTestIP));
+    assert.equal(after.usage.AbuseIPDB.used.minute, 1);
+    assert.ok(after.usage.AbuseIPDB.until);
+    assert.equal(after.usage.RDAP.used.day, 2);
+    assert.equal(after.usage.MaxMind.used.day, 0);
+    for (const key of [
+      "all",
+      "totals",
+      "cases",
+      "checks",
+      "policy",
+      "archivedTests",
+    ])
+      assert.deepEqual(after[key], before[key], key);
+    assert.equal(after.health.delivery, undefined);
+    assert.doesNotMatch(JSON.stringify(after), /mock-only|raw-vendor-data/);
+    config.providers = [];
+    await save();
+    assert.equal((await run("AbuseIPDB")).status, 400);
   } finally {
     server.close();
     backend.close();

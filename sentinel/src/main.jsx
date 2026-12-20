@@ -32,8 +32,9 @@ import {
   Diagnostics,
   LocalData,
   RateSettings,
+  ProviderRow,
 } from "./Intelligence";
-import { providerNames } from "../shared.mjs";
+import { providerNames, providerTestIP } from "../shared.mjs";
 import { World } from "./Map";
 import {
   Metrics,
@@ -226,7 +227,11 @@ function App() {
   async function action(action, payload = {}) {
     try {
       say("");
-      await api("action", { action, ...payload });
+      const result = await api("action", { action, ...payload });
+      if (action === "test-provider") {
+        await refresh();
+        return result;
+      }
       if (action === "settings")
         update((old) => ({ ...old, config: payload.config }));
       await refresh();
@@ -1632,23 +1637,27 @@ function SettingsForm({ page, config, health, demo, action, usage }) {
             services can receive the source address, including DNS resolvers for
             reverse DNS. Enable only services you trust.
           </p>
-          {providerNames.map((x) => (
-            <label key={x}>
-              {x}
-              <input
-                type="checkbox"
-                disabled={demo}
-                checked={c.providers.includes(x)}
-                onChange={(e) =>
-                  change(
-                    "providers",
-                    e.target.checked
-                      ? [...c.providers, x]
-                      : c.providers.filter((p) => p !== x),
-                  )
-                }
-              />
-            </label>
+          <p>
+            Enable a provider and save before testing. Tests use{" "}
+            {providerTestIP} for IP lookups and share the saved limits and
+            cache. They never create events or send alerts.
+          </p>
+          {[...providerNames, "MaxMind"].map((name) => (
+            <ProviderRow
+              key={name}
+              {...{ name, action, demo, health }}
+              dirty={!!draft || saving}
+              paused={usage?.[name]?.disabled}
+              enabled={c.providers.includes(name)}
+              onToggle={(checked) =>
+                change(
+                  "providers",
+                  checked
+                    ? [...c.providers, name]
+                    : c.providers.filter((p) => p !== name),
+                )
+              }
+            />
           ))}
           <RateSettings limits={c.quotas} {...{ usage, change, demo }} />
         </>

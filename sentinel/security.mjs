@@ -1,7 +1,7 @@
 import ipaddr from "ipaddr.js";
 import { isIP } from "node:net";
 import { z } from "zod";
-import { quotaCaps, quotaDefaults } from "./shared.mjs";
+import { quotaCaps, quotaDefaults, providerNames } from "./shared.mjs";
 export const configSchema = z.strictObject({
   quotas: z
     .strictObject(
@@ -42,20 +42,7 @@ export const configSchema = z.strictObject({
   lat: z.number().min(-85).max(85),
   lon: z.number().min(-180).max(180),
   retention: z.int().min(1).max(3650),
-  providers: z
-    .array(
-      z.enum([
-        "GeoLite2",
-        "AbuseIPDB",
-        "IPinfo",
-        "VirusTotal",
-        "GreyNoise",
-        "Tor",
-        "RDAP",
-        "Reverse DNS",
-      ]),
-    )
-    .max(8),
+  providers: z.array(z.enum(providerNames)).max(providerNames.length),
   notify: z.boolean(),
   mobile: z.string().regex(/^(mobile_app_[a-z0-9_]{1,100})?$/),
   publish: z.boolean(),

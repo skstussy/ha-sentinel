@@ -1,5 +1,6 @@
 import { quiet, due, snapshot } from "./operations.mjs";
 import { addressKind, parseLog, ip } from "./security.mjs";
+import { providerTestIP } from "./shared.mjs";
 import { requestBudget } from "./limits.mjs";
 import { geoDatabases } from "./geo.mjs";
 import { intelligence } from "./intel.mjs";
@@ -277,6 +278,25 @@ export async function connect(store, health, env, opts) {
         route("Temporary block expired · " + addresses.slice(0, 8).join(", "));
     },
     usage: budget.usage,
+    // Deliberately bypass event ingestion, enrichment writes and alert routing.
+    async testProvider(provider) {
+      const start = performance.now();
+      let status;
+      if (provider === "MaxMind") status = await geo.testAccess();
+      else if (provider === "GeoLite2") status = geo.testFiles(providerTestIP);
+      else {
+        const result = await intel(providerTestIP, [provider]);
+        status = result.diagnostics[provider];
+      }
+      return {
+        status,
+        elapsedMs: Math.round(performance.now() - start),
+        retryAt:
+          status === "Rate limited"
+            ? budget.usage()[provider]?.until
+            : undefined,
+      };
+    },
     async checkGeo() {
       await geo.check();
     },
