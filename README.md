@@ -14,10 +14,28 @@ All screenshots use isolated simulated data. [Mobile](docs/mobile.png) · [Inter
 
 1. Add this repository to **Settings → Apps → App store → Repositories**. Install **HA Sentinel**, start it and open the sidebar as an administrator. The app builds locally on AMD64 and ARM64. For a manual install, extract the Add-on release archive under /addons.
 2. Explore the simulation. Open **Settings → Appearance** to switch the default Home Assistant palette to **Midnight Sentinel**, Carbon, OLED Black or Light. The app reads the host palette on same-origin Ingress pages where available and falls back to the device's colour scheme. Preferences stay in browser storage.
-3. Follow [the live capture checklist](sentinel/DOCS.md#home-assistant-os) before disabling demo mode. Test one known warning and check that the logged IP is correct. External lookups, alerts and automatic enforcement are disabled by default.
+3. [Enable log forwarding](#enable-log-forwarding) before switching to live monitoring. External lookups, alerts and automatic enforcement are disabled by default.
 4. Optionally add this URL as a HACS custom repository of type **Integration**. Download HA Sentinel, restart Home Assistant and add **HA Sentinel** under Devices & services. In the app's Notifications page enable **HACS companion snapshots**. See [cards and entity names](sentinel/DOCS.md#hacs-companion).
 
 ![Midnight Sentinel with a local map and simulated alerts](docs/midnight.png)
+
+## Enable log forwarding
+
+Sentinel listens for new failed authentication warnings on Home Assistant’s local event bus. A green connection indicator confirms the connection. To deliver warnings, Home Assistant also needs [System Log event forwarding](https://www.home-assistant.io/integrations/system_log/), which is off by default.
+
+1. Back up `configuration.yaml`. Add the following top-level block. If `system_log:` already exists, set `fire_event: true` inside that block or its included file. Keep the existing HTTP and IP ban settings.
+
+   ```yaml
+   system_log:
+     fire_event: true
+   ```
+
+2. Save the file. Open **Settings → Tools → YAML** (called **Developer tools → YAML** in some versions) and select **Check configuration**. Fix any errors and repeat the check before continuing.
+3. After validation passes, select **Restart → Restart Home Assistant** and confirm. This briefly interrupts automations and scripts. A quick YAML reload is insufficient.
+4. Once Home Assistant is back, open **Settings → Apps → HA Sentinel → Configuration**. If **demo** is on, turn it off, save and restart the Sentinel app. Open its web UI and check that the event stream connects. For the optional HACS dashboard, enable **Notifications → HACS companion snapshots**, save and allow about 45 seconds for an update.
+5. When the next invalid authentication warning appears in Home Assistant’s logs, check **Recent events** in Sentinel for the same time and source. Earlier warnings are not imported. Avoid deliberately failing logins, which can trigger a ban. If a warning is missing, review the [HTTP logging and capture checklist](sentinel/DOCS.md#home-assistant-os).
+
+**Privacy** — Forwarding makes all system warnings and errors available to local event listeners. These can include IP addresses and URLs. Keep raw logs and configuration files private.
 
 ## How to use it
 
