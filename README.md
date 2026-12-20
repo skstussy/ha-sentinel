@@ -2,6 +2,10 @@
 
 # HA Sentinel
 
+<p align="center">
+  <strong>☕ Tip Me</strong> · <a href="https://ko-fi.com/skstussy43571">Ko-fi</a> · <a href="https://www.paypal.com/donate/?hosted_button_id=G2PU9CH6A53HU">PayPal</a>
+</p>
+
 Investigate invalid Home Assistant authentication requests, group recurring failures and review the evidence behind each score. The Home Assistant app runs the monitor and dashboard. Its optional HACS companion adds 18 registered entities and seven Lovelace cards.
 
 [Add the app repository](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fskstussy%2Fha-sentinel) · [Add to HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=skstussy&repository=ha-sentinel&category=integration) · [Installation and recovery](sentinel/DOCS.md) · [Releases](https://github.com/skstussy/ha-sentinel/releases) · [Security](SECURITY.md)
@@ -110,3 +114,7 @@ From the `sentinel` directory, run `npm test` for backend tests and `npm run bui
 | `compose.yaml`, `.env.example` | Standalone installation |
 
 The map uses Natural Earth data via world-atlas, with local flag-icons, Lucide, Inter and JetBrains Mono assets. See [third-party notices](sentinel/public/NOTICES.txt).
+
+<p align="center">
+  <strong>☕ Tip Me</strong> · <a href="https://ko-fi.com/skstussy43571">Ko-fi</a> · <a href="https://www.paypal.com/donate/?hosted_button_id=G2PU9CH6A53HU">PayPal</a>
+</p>
