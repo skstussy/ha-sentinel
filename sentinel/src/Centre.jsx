@@ -1,3 +1,4 @@
+import { IntelligenceTab } from "./Dossier";
 import { CaseReview } from "./Campaigns";
 import { CaseEvidence } from "./Evidence";
 import React, { useState, useEffect, useMemo } from "react";
@@ -464,6 +465,7 @@ export function Verdicts({ series, state }) {
 }
 import { Inbox, CaseContext, inBucket } from "./Revision.jsx";
 function Dossier({ drafts, ip, state, action, api, go, select }) {
+  const [intelligence, display] = useState(false);
   const [file, load] = useState(null),
     [error, fail] = useState(""),
     [busy, wait] = useState(false);
@@ -570,202 +572,218 @@ function Dossier({ drafts, ip, state, action, api, go, select }) {
           {facts.asn ? "· AS" + facts.asn : ""}
         </span>
       </div>
-      <CaseContext {...{ state, ip, rows, facts, ban, api }} />
-      <CaseReview key={ip} {...{ ip, state, series, rows, ban, api, go }} />
-      <Relationships {...{ ip, state, rows, ban, select, api }} />
-      <Assessment {...{ state, ip, rows, facts, ban, loading }} />
-      <CaseEvidence {...{ state, ip, rows, facts, ban, series, select, api }} />
-      <SourceEvidence detail record={ban} context="Ban review" />
-      <SourceEvidence
-        detail
-        record={rows[0] || (!ban ? { ip } : undefined)}
-        context="Latest event"
-        saved={!ban}
+      <IntelligenceTab
+        open={intelligence}
+        toggle={display}
+        {...{ state, ip, rows, facts, ban, api }}
       />
-      {failed && (
-        <p role="alert">
-          Some local history could not be loaded. Counts may be incomplete.
-        </p>
-      )}
-      <details className="verdicts">
-        <summary>
-          Reputation timeline ·{" "}
-          {loading
-            ? "Loading…"
-            : series.length + (series.length === 1 ? " check" : " checks")}
-        </summary>
-        {!loading && (
-          <>
-            {!!series.length && (
-              <small>
-                Saved checks, newest first. Times refer to provider checks, not
-                login attempts.
-              </small>
-            )}
-            <Verdicts series={series} state={state} />
-          </>
-        )}
-      </details>
-      <Clues {...{ state, ip, rows, ban }} />
-      {ban && (
-        <button className="btn" onClick={() => go(5, { review: ip })}>
-          Review unban steps
-        </button>
-      )}
-      {error && <p role="alert">{error}</p>}
-      {file && (
-        <form
-          key={file.revision || 0}
-          className="stack2"
-          onSubmit={save}
-          onChange={remember}
-        >
-          {draft && (
-            <div className="revNotice">
-              <small>
-                {draft.revision !== (file.revision || 0)
-                  ? "Case changed. Review the new history before saving your draft."
-                  : "Draft kept in this tab until reload. Reattach files after switching cases."}
-              </small>
-              <button
-                type="button"
-                className="btn"
-                onClick={(e) => {
-                  const f = e.currentTarget.form;
-                  drafts.current.delete(ip);
-                  recover(null);
-                  f.elements.note.value = "";
-                  f.elements.reason.value = "";
-                  f.elements.stage.value = file.stage || "New";
-                }}
-              >
-                Discard draft
-              </button>
-            </div>
+      <div hidden={intelligence} className="caseOverview">
+        <div className="stack2">
+          <CaseContext {...{ state, ip, rows, facts, ban, api }} />
+          <CaseReview key={ip} {...{ ip, state, series, rows, ban, api, go }} />
+          <Relationships {...{ ip, state, rows, ban, select, api }} />
+          <Assessment {...{ state, ip, rows, facts, ban, loading }} />
+          <CaseEvidence
+            {...{ state, ip, rows, facts, ban, series, select, api }}
+          />
+          <SourceEvidence detail record={ban} context="Ban review" />
+          <SourceEvidence
+            detail
+            record={rows[0] || (!ban ? { ip } : undefined)}
+            context="Latest event"
+            saved={!ban}
+          />
+          {failed && (
+            <p role="alert">
+              Some local history could not be loaded. Counts may be incomplete.
+            </p>
           )}
-          <div className="tools2">
-            <label>
-              Case status
-              <select
-                name="stage"
-                defaultValue={draft?.stage || file.stage || "New"}
-              >
-                {[
-                  "New",
-                  "Investigating",
-                  "Suspicious",
-                  "Legitimate",
-                  "Resolved",
-                ].map((k) => (
-                  <option key={k}>{k}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Decision reason
-              <input
-                name="reason"
-                defaultValue={draft?.reason || ""}
-                maxLength={600}
-              />
-            </label>
-          </div>
-          <label>
-            Investigation note
-            <textarea
-              name="note"
-              defaultValue={draft?.note || ""}
-              maxLength={600}
-              rows="3"
-            />
-          </label>
-          <label>
-            Attach plain text · up to 4 KB
-            <input name="attachment" type="file" accept=".txt,text/plain" />
-          </label>
-          <small>
-            Keep secrets out of case files. Decisions never modify a block.
-            Files expire after {state.config.retention} days without an update.
-          </small>
-          <div className="tools2">
-            <button className="primary" disabled={busy}>
-              Save case
+          <details className="verdicts">
+            <summary>
+              Reputation timeline ·{" "}
+              {loading
+                ? "Loading…"
+                : series.length + (series.length === 1 ? " check" : " checks")}
+            </summary>
+            {!loading && (
+              <>
+                {!!series.length && (
+                  <small>
+                    Saved checks, newest first. Times refer to provider checks,
+                    not login attempts.
+                  </small>
+                )}
+                <Verdicts series={series} state={state} />
+              </>
+            )}
+          </details>
+          <Clues {...{ state, ip, rows, ban }} />
+          {ban && (
+            <button className="btn" onClick={() => go(5, { review: ip })}>
+              Review unban steps
             </button>
-            {file.initial && (
-              <button type="button" className="btn" onClick={() => pdf(file)}>
-                <Download />
-                Redacted PDF
+          )}
+          {error && <p role="alert">{error}</p>}
+          {file && (
+            <form
+              key={file.revision || 0}
+              className="stack2"
+              onSubmit={save}
+              onChange={remember}
+            >
+              {draft && (
+                <div className="revNotice">
+                  <small>
+                    {draft.revision !== (file.revision || 0)
+                      ? "Case changed. Review the new history before saving your draft."
+                      : "Draft kept in this tab until reload. Reattach files after switching cases."}
+                  </small>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={(e) => {
+                      const f = e.currentTarget.form;
+                      drafts.current.delete(ip);
+                      recover(null);
+                      f.elements.note.value = "";
+                      f.elements.reason.value = "";
+                      f.elements.stage.value = file.stage || "New";
+                    }}
+                  >
+                    Discard draft
+                  </button>
+                </div>
+              )}
+              <div className="tools2">
+                <label>
+                  Case status
+                  <select
+                    name="stage"
+                    defaultValue={draft?.stage || file.stage || "New"}
+                  >
+                    {[
+                      "New",
+                      "Investigating",
+                      "Suspicious",
+                      "Legitimate",
+                      "Resolved",
+                    ].map((k) => (
+                      <option key={k}>{k}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Decision reason
+                  <input
+                    name="reason"
+                    defaultValue={draft?.reason || ""}
+                    maxLength={600}
+                  />
+                </label>
+              </div>
+              <label>
+                Investigation note
+                <textarea
+                  name="note"
+                  defaultValue={draft?.note || ""}
+                  maxLength={600}
+                  rows="3"
+                />
+              </label>
+              <label>
+                Attach plain text · up to 4 KB
+                <input name="attachment" type="file" accept=".txt,text/plain" />
+              </label>
+              <small>
+                Keep secrets out of case files. Decisions never modify a block.
+                Files expire after {state.config.retention} days without an
+                update.
+              </small>
+              <div className="tools2">
+                <button className="primary" disabled={busy}>
+                  Save case
+                </button>
+                {file.initial && (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => pdf(file)}
+                  >
+                    <Download />
+                    Redacted PDF
+                  </button>
+                )}
+              </div>
+            </form>
+          )}
+          {file?.initial && (
+            <details>
+              <summary>Original evidence</summary>
+              <SourceEvidence
+                detail
+                saved={false}
+                record={file.initial}
+                context="Original ban review"
+              />
+              <SourceEvidence
+                detail
+                saved={false}
+                record={file.initial.event}
+                context="Original event"
+              />
+              <pre>{JSON.stringify(file.initial, null, 2)}</pre>
+            </details>
+          )}
+          {file?.changes
+            ?.slice()
+            .reverse()
+            .map((c, i) => (
+              <div key={i} className="clues">
+                <strong>
+                  {stamp(c.time)} · {c.stage}
+                </strong>
+                <p>
+                  {c.reason} {c.note}
+                </p>
+                {c.attachment && (
+                  <details>
+                    <summary>Text attachment</summary>
+                    <pre>{c.attachment}</pre>
+                  </details>
+                )}
+              </div>
+            ))}
+          <details>
+            <summary>
+              Related sources · {related.length} with shared ASN or range
+            </summary>
+            {related.slice(0, 50).map((a) => (
+              <button className="btn" key={a} onClick={() => select(a)}>
+                {a}
               </button>
-            )}
-          </div>
-        </form>
-      )}
-      {file?.initial && (
-        <details>
-          <summary>Original evidence</summary>
-          <SourceEvidence
-            detail
-            saved={false}
-            record={file.initial}
-            context="Original ban review"
-          />
-          <SourceEvidence
-            detail
-            saved={false}
-            record={file.initial.event}
-            context="Original event"
-          />
-          <pre>{JSON.stringify(file.initial, null, 2)}</pre>
-        </details>
-      )}
-      {file?.changes
-        ?.slice()
-        .reverse()
-        .map((c, i) => (
-          <div key={i} className="clues">
-            <strong>
-              {stamp(c.time)} · {c.stage}
-            </strong>
-            <p>
-              {c.reason} {c.note}
-            </p>
-            {c.attachment && (
-              <details>
-                <summary>Text attachment</summary>
-                <pre>{c.attachment}</pre>
-              </details>
-            )}
-          </div>
-        ))}
-      <details>
-        <summary>
-          Related sources · {related.length} with shared ASN or range
-        </summary>
-        {related.slice(0, 50).map((a) => (
-          <button className="btn" key={a} onClick={() => select(a)}>
-            {a}
-          </button>
-        ))}
-      </details>
-      <details>
-        <summary>Events and recent actions</summary>
-        {rows.slice(0, 50).map((e) => (
-          <p key={e.id}>
-            {stamp(e.time)} · {e.method} · {e.score}/100
-          </p>
-        ))}
-        {state.audit
-          .filter(
-            (a) =>
-              a.target?.split(" · ")[0] === ip ||
-              rows.some((e) => a.target === "#" + e.id),
-          )
-          .map((a) => (
-            <p key={a.id}>
-              {stamp(a.time)} · {a.action}
-            </p>
-          ))}
-      </details>
+            ))}
+          </details>
+          <details>
+            <summary>Events and recent actions</summary>
+            {rows.slice(0, 50).map((e) => (
+              <p key={e.id}>
+                {stamp(e.time)} · {e.method} · {e.score}/100
+              </p>
+            ))}
+            {state.audit
+              .filter(
+                (a) =>
+                  a.target?.split(" · ")[0] === ip ||
+                  rows.some((e) => a.target === "#" + e.id),
+              )
+              .map((a) => (
+                <p key={a.id}>
+                  {stamp(a.time)} · {a.action}
+                </p>
+              ))}
+          </details>
+        </div>
+      </div>
     </article>
   );
 }

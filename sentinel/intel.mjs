@@ -5,6 +5,7 @@ import {
   exonerator,
   lifetime,
 } from "./anonymity.mjs";
+import { dnsEvidence, registryEvidence, maxNames } from "./network.mjs";
 import { requestBudget } from "./limits.mjs";
 import { Resolver } from "node:dns/promises";
 import { external, ip, matches, networks } from "./security.mjs";
@@ -106,6 +107,8 @@ export function intelligence(
             (typeof v === "string" && v.length),
         ),
     );
+    if (p === "Reverse DNS" && Array.isArray(result.names))
+      data.names = result.names;
     const until = at + ttl(p, data);
     if (Object.keys(data).length) {
       if (db?.isOpen) {
@@ -155,8 +158,7 @@ export function intelligence(
         if (!geo) throw Error("Missing database");
         return geo.lookup(address);
       case "Reverse DNS":
-        reserve();
-        return { host: (await dns.reverse(address))[0] };
+        return dnsEvidence(address, dns, reserve);
       case "IPinfo": {
         if (plus()) {
           const d = await fetchData("https://api.ipinfo.io/lookup/" + encoded, {
@@ -288,7 +290,7 @@ export function intelligence(
           .sort((a, b) => +b[0].split("/")[1] - +a[0].split("/")[1])[0];
         if (!match) throw Error("Unknown registry");
         const d = await fetchData(new URL("ip/" + address, match[1]));
-        return { owner: d.name || d.handle };
+        return registryEvidence(d, new URL(match[1]).hostname);
       }
     }
   }
@@ -378,6 +380,7 @@ export function intelligence(
     force = false,
     localOnly = false,
     date,
+    testOnly = false,
   ) => {
     address = ip(address);
     if (!external(address) || !providers.length) return {};
@@ -397,7 +400,13 @@ export function intelligence(
           return [p, r, performance.now() - start];
         }),
     ).then((results) => {
-      for (const [p, { data, status, at, coalesced }, elapsed] of results) {
+      for (const [
+        p,
+        { data, status, at, until, coalesced },
+        elapsed,
+      ] of results) {
+        if (!localOnly && !testOnly && data && until)
+          store?.networks?.record(address, p, at, until, data);
         if (
           !localOnly &&
           status !== "Disabled" &&
@@ -426,10 +435,20 @@ export function intelligence(
           health[key] = (health[key] || 0) + 1;
         }
         output.diagnostics[p] = status;
+        if (data?.noPtr) {
+          output.diagnostics[p] = status === "Cached" ? "Cached" : "No match";
+          output.noPtr = true;
+          continue;
+        }
         if (data) {
           output.providers.push(p);
           output.observations[p] = { at };
           for (let [k, v] of Object.entries(data)) {
+            if (
+              (p === "RDAP" && k !== "owner") ||
+              (p === "Reverse DNS" && k !== "host")
+            )
+              continue;
             if (k === "ipinfoPlus" || k === "anonymous") continue;
             if (
               [
@@ -541,7 +560,8 @@ export function intelligence(
         requests:
           missing || gate?.disabled || gate?.until
             ? 0
-            : groups.size * (name === "RDAP" ? 2 : 1),
+            : groups.size *
+              (name === "RDAP" ? 2 : name === "Reverse DNS" ? 1 + maxNames : 1),
         paused: !!gate?.disabled,
         until: gate?.until,
         missing,

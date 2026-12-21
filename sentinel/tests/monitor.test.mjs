@@ -70,7 +70,7 @@ test("opt in, validation, provider selection and review intervals", () => {
     { reviewDaily: 0 },
     { reviewRoutine: 721 },
     { reviewServices: ["ProxyCheck", "ProxyCheck"] },
-    { reviewServices: ["Reverse DNS"] },
+    { reviewServices: ["Unknown provider"] },
   ])
     assert.equal(configSchema.safeParse({ ...c, ...values }).success, false);
 });

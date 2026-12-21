@@ -22,7 +22,9 @@ const testHints = {
   ExoneraTor:
     "Manual IP Tools only · Tor relay history ±1 day · public relay example 86.59.21.38 on 2010-01-01 UTC",
   Tor: "Exit list · 1-hour cache",
-  RDAP: "Registry lookup · up to 2 requests · shared cache",
+  RDAP: "Registry, allocation and abuse contact · up to 2 requests · shared cache",
+  "Reverse DNS":
+    "PTR and forward verification · up to 9 resolver queries per IP · misses cached for one hour",
 };
 
 import { advice } from "./revision.mjs";

@@ -332,6 +332,17 @@ export function vpnLists(db) {
 }
 
 export function lifetime(p, data, config) {
+  if (
+    p === "Reverse DNS" &&
+    (data.noPtr ||
+      data.names?.some((n) =>
+        ["Deferred", "Unavailable", "Disabled"].includes(n.status),
+      ))
+  )
+    return (
+      Math.min(config?.cacheHours ?? 24, config?.providerHours?.[p] ?? 24, 1) *
+      3600000
+    );
   if (p === "Tor") return 3600000;
   if (p === "X4BNet") return day;
   if (p === "ProxyCheck")

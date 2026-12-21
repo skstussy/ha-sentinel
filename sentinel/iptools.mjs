@@ -320,6 +320,23 @@ export function ipTools(
     for (const row of rows)
       for (const [name, e] of Object.entries(row.observations || {}))
         add(name, e, "Event", row.checkedAt);
+    // A newer DNS miss supersedes an older hostname in the tools panel.
+    const savedNetwork = store.networks.list(address, store.config);
+    for (const n of savedNetwork) {
+      if ((observations[n.service]?.at || 0) > n.at) continue;
+      const fields =
+        n.service === "RDAP"
+          ? {
+              owner: n.owner,
+              registrant: n.registrant,
+              registry: n.registry,
+              abuseContact: n.abuseContact,
+            }
+          : { host: n.host, names: n.names, noPtr: n.noPtr };
+      if (observations[n.service]?.at === n.at)
+        Object.assign(observations[n.service], fields);
+      else add(n.service, fields, "Saved lookup", n.at);
+    }
     const retained = store.reputation(address);
     // Keep the original observation time when only a saved privacy verdict
     // remains. Never attach it to a newer observation or renew the cache.

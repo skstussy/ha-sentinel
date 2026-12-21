@@ -480,7 +480,7 @@ test("HA WebSocket handshake, reconnect, warnings, native bans, six sensors and 
         send({
           id: m.id,
           type: "event",
-          event: { event_type: m.event_type, data: { version: "2.1.0" } },
+          event: { event_type: m.event_type, data: { version: "2.2.0" } },
         });
       }
       if (m.event_type === "system_log_event") {
@@ -526,7 +526,7 @@ test("HA WebSocket handshake, reconnect, warnings, native bans, six sensors and 
     const response = await listenForTest();
     const updated = await response.json();
     assert.equal(updated.policy[0].status, "native");
-    assert.equal(updated.health.companionVersion, "2.1.0");
+    assert.equal(updated.health.companionVersion, "2.2.0");
     assert.ok(updated.health.companionSeen > 0);
     assert.equal(updated.health.logCheck, "Verified");
     assert.equal(backend.store.source(source).length, 2);

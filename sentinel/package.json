@@ -1,6 +1,6 @@
 {
   "name": "ha-sentinel",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Local Home Assistant authentication monitoring and incident investigation",
   "main": "server.mjs",
   "scripts": {

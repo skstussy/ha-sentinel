@@ -1,5 +1,34 @@
 # Installation and operations
 
+## Investigation dossier and abuse reporting
+
+Open **Investigation Centre**, select a case and choose **Intelligence**. The case reads local records only. Switch back to **Case overview** for notes, known device and network labels, evidence conflicts and the VPN timeline. Screenshot privacy hides the dossier. Keep private backups and case evidence off public issue trackers.
+
+### Network checks
+
+1. In **Settings**, choose **Active OSINT**, then enable **RDAP** and **Reverse DNS** and save. This applies to new public failure sources. Passive mode and existing provider selections survive an upgrade.
+2. For old bans, use **Blocklist**, select both providers and choose **Estimate requests** before starting the import. To repeat checks, separately opt into each service under **Scheduled ban reviews**. Pauses, cooldowns, the daily address budget and rolling service limits still apply.
+3. Expand the timeline to compare observation dates. Registrations and hostnames describe the network at lookup time. Hosting labels, conflicting VPN signals and DNS mismatches cannot identify a user or establish their intent.
+
+RDAP uses IANA bootstrap data and HTTPS registry queries. The dossier retains available allocation and parent handles, registered range, organisation, country on file, dates, registry domain and designated abuse mailbox. A registry can omit fields. Sentinel never emails a registry contact. Registry failures stay unknown.
+
+Reverse DNS sends a PTR query to the configured resolver. Sentinel checks up to eight distinct, valid hostnames using the source address family (A for IPv4 or AAAA for IPv6). Every resolver operation consumes quota. DNS operators may see these queries. No connection is made to the returned hosts. A confirmed name resolves back to the original address. Deferred means the query budget ran out. Missing PTR records and partial verification results are cached for up to an hour. Timeouts are distinct from missing records. Old cached results can lack verification until refreshed.
+
+Sentinel stores up to 50 saved observations per address per network provider, subject to event retention. Expired cache entries can remain in the dated history. Provider tests do not create history entries. No raw registry response, unfiltered user-agent header or session token is stored by these features.
+
+### Client context and successful sign-ins
+
+HA warnings can contain a client string. Sentinel retains only recognised app, browser and OS families. These are clues that a client can misrepresent. The optional **Correlate successful sign-ins from a trusted forwarder** setting accepts a separate authenticated POST to `/ingest` with `X-Sentinel-Key` and a JSON body such as `{"ip":"192.0.2.5","success":true}`. Use a trusted service that has confirmed authentication. This uses the existing standalone INGEST_KEY configuration and does not access Home Assistant authentication storage. Standard HA failed-login forwarding does not provide success events. Only the latest receipt time per address is stored. Success records expire under retention and do not count as failures or cause provider requests.
+
+### Manual AbuseIPDB reporting
+
+Reporting is off by default. An administrator must configure an AbuseIPDB key, enable the provider in Active OSINT and save **Allow manual AbuseIPDB reporting**. Review the [AbuseIPDB reporting API](https://docs.abuseipdb.com/api/v2) before use. Reports may be public.
+
+1. Review the evidence in **Investigation Centre → Intelligence**. Sentinel requires at least three new, non-dismissed HA web login failures from the last 24 hours. Imported bans, API errors, simulations, reputation scores and trusted forwarder metadata cannot substitute. Known devices or networks, trusted or protected addresses, recorded successful sign-ins and legitimate or resolved cases are excluded.
+2. Independently verify repeated password guessing. Choose whether to include the count and start time, then select **Prepare abuse report**. Only the public source IP, category 18, latest UTC observation time and the displayed generated comment are included. Structured edits prevent pasting credentials or raw log lines. Cancel if the category or facts are uncertain.
+3. To submit, review the exact payload, tick the approval box and click **Send to AbuseIPDB**. Approval expires after five minutes and cannot be reused. Changed evidence or permissions require a new preview. Submissions use the shared AbuseIPDB quota and require at least 15 minutes between attempts for the same IP.
+4. Check **Report history**. Rejected, throttled and uncertain deliveries consume that evidence to avoid duplicate submissions. There is no automatic retry. If delivery is unknown, verify in your AbuseIPDB account. History follows data retention and stores the source, time, evidence boundary, count and outcome. Reports never change bans or login statistics.
+
 ## Campaign intelligence
 
 Open **Campaigns** in the sidebar or **Command Center → Explore campaigns**. Choose 7, 30 or 90 days, or **All loaded** to include reviewed bans with missing times. Enter an IP, ASN, prefix or organisation to narrow the groups. On a phone, swipe the list to change groups.
@@ -193,7 +222,7 @@ Use **IP Intelligence → Isolated test mode** to preview single, repeated or co
 
 **Optional server lists.** Choose **Commercial VPN server lists** under Local threat feeds for [ten public operator lists](https://github.com/Joe12387/open-source-vpn-ip-lists). GitHub sees the download request. No investigated IP or ban date is submitted. The same refresh interval, conditional caching and host cooldowns apply in either mode. Each operator uses one file. No copy of the lists ships with Sentinel. Membership history starts on the first validated download. Sentinel uses the last successful snapshot at or before a ban, or the latest failure for a source without a dated ban, within one configured refresh interval. Coverage is limited to the shorter of 90 days and event retention. Data gaps and dates before installation remain unknown. Turning this off stops matching and downloads. Local file caches remain available for reuse.
 
-**Scheduled ban reviews** and **change notifications** start off separately. Select enabled providers under Settings, choose Active mode, select the services again under Scheduled ban reviews, set the daily address budget and save. This authorizes ongoing checks of previously reviewed public addresses still in the HA ban file. Trusted sources and protected networks are skipped. AbuseIPDB, ProxyCheck and ipapi.is receive public addresses on a cache miss. Tor and X4BNet use shared lists. No probes are sent to the source.
+**Scheduled ban reviews** and **change notifications** start off separately. Select enabled providers under Settings, choose Active mode, select the services again under Scheduled ban reviews, set the daily address budget and save. This authorizes ongoing checks of previously reviewed public addresses still in the HA ban file. Trusted sources and protected networks are skipped. AbuseIPDB, ProxyCheck, ipapi.is and RDAP receive public addresses on a cache miss. Reverse DNS uses the configured resolver. Tor and X4BNet use shared lists. No probes are sent to the source.
 
 1. The scheduler considers one address per monitoring cycle, normally every 45 seconds. High risk defaults to 24 hours for a recent AbuseIPDB score of 75 or higher, a fresh DROP match or IPsum count of at least three. Current VPN disputes default to 48 hours and routine reviews to seven days. Change each interval from 24 to 720 hours. Optional adaptive timing shortens the high and disputed intervals to the evidence freshness threshold when earlier, with a minimum of 24 hours. Routine timing stays unchanged. Existing pinned deadlines still apply.
 2. The rolling daily budget defaults to 12 addresses and accepts 1–100. Attempts reserve a slot across restarts. Checks use existing cache entries first and respect per-provider limits and retry windows. A paused provider cannot run. Review times show eligibility and may move when evidence, settings or budgets change. System Health shows due checks, recent outcomes, cache hits and quota use.
@@ -242,7 +271,7 @@ External lookups are off by default. In Settings enable only providers whose dis
 | ExoneraTor | Confirmed public IP and UTC date lookup. Historical relay and exit evidence. |
 | Tor | Downloads a bulk exit list from the Tor Project without transmitting individual source addresses. |
 | RDAP | Uses IANA bootstrap data and HTTPS registry queries for network registration names. |
-| Reverse DNS | Asks the system-configured DNS resolver for the address's PTR record. |
+| Reverse DNS | Asks the system-configured resolver for PTR records and verifies up to eight names. |
 
 Only public unicast addresses qualify for lookups. Remote queries disclose the address to the selected service except for the Tor and X4BNet lists. No active remote probing or application telemetry is used. Remote results use the [persistent provider cache](#persistent-provider-cache). Local GeoLite2 searches use the active files. Disabling a provider stops new lookups and keeps retained evidence. Location describes an approximate network origin. A provider tag does not prove identity or wrongdoing.
 
@@ -392,7 +421,7 @@ Choose Active OSINT for external provider tests.
 | --- | --- |
 | GeoLite2 | Reads City and ASN separately on this device. A readable file can have no matching record. |
 | IPinfo, AbuseIPDB, VirusTotal, GreyNoise, ProxyCheck, ipapi.is | Requests information about the fixed public resolver address `8.8.8.8`. AbuseIPDB uses the check endpoint only. |
-| Reverse DNS | Asks the configured resolver for the PTR record of the same address. |
+| Reverse DNS | Asks for PTR records and verifies up to eight names using the configured resolver. |
 | RDAP | Uses the same address. The initial registry discovery and lookup each count as a request. |
 | X4BNet | Checks the test address against the shared IPv4 VPN list. |
 | ExoneraTor | Checks Tor’s public relay example 86.59.21.38 on 2010-01-01 UTC. An unexpected negative is flagged. |

@@ -1,3 +1,5 @@
+import { installReports } from "./reports.mjs";
+import { networkHistory } from "./network.mjs";
 import { responseGuard } from "./response.mjs";
 import { activity } from "./activity.mjs";
 import { centre } from "./centre.mjs";
@@ -141,6 +143,8 @@ export function database(
  CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,time INTEGER,actor TEXT,action TEXT,target TEXT);`);
   const q = (sql) => db.prepare(sql);
   const guard = responseGuard(db);
+  const networksLog = networkHistory(db);
+  installReports(db);
   const activityLog = activity(db);
   activityLog.recover();
   const saved = JSON.parse(q("SELECT data FROM config").get()?.data || "null");
@@ -254,6 +258,12 @@ export function database(
         Math.max(cutoff, Date.now() - 90 * day),
       );
     hub.purge(cutoff);
+    for (const table of [
+      "network_history",
+      "successful_sessions",
+      "abuse_reports",
+    ])
+      q("DELETE FROM " + table + " WHERE at<?").run(cutoff);
     activityLog.purge(cutoff);
     for (const [table, field] of [
       ["protected_peers", "seen"],
@@ -403,6 +413,11 @@ export function database(
     if (!row) return input;
     const e = { ...JSON.parse(row.data), id: input.id };
     if (!details.providers?.length) {
+      if (details.noPtr && e.observations?.["Reverse DNS"]) {
+        delete e.observations["Reverse DNS"];
+        e.providers = e.providers?.filter((p) => p !== "Reverse DNS");
+        e.host = e.observations.IPinfo?.host;
+      }
       if (details.diagnostics) {
         e.diagnostics = details.diagnostics;
         e.checkedAt = details.checkedAt;
@@ -678,6 +693,7 @@ export function database(
       return config;
     },
     guard,
+    networks: networksLog,
     simulate,
     state,
     action,

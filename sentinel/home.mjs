@@ -517,6 +517,7 @@ export async function connect(store, health, env, opts) {
     receive,
     rangeHistory: intel.historical,
     providerHistory: budget.history,
+    budget,
     archives,
     verifyLogs,
     streamLog: stream,
@@ -599,6 +600,7 @@ export async function connect(store, health, env, opts) {
           false,
           false,
           provider === "ExoneraTor" ? historicalTestDay : undefined,
+          true,
         );
         status = result.diagnostics[provider];
         if (

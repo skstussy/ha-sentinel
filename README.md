@@ -23,7 +23,11 @@ All screenshots use isolated simulated data. [Mobile](docs/mobile.png) · [Inter
 
 ![Midnight Sentinel with a local map and simulated alerts](docs/midnight.png)
 
-## Upgrading to 2.1.0
+## Upgrading to 2.2.0
+
+- Open **Investigation Centre → Intelligence** to compare DNS names, forward verification, registry ownership, abuse contacts and client evidence. The timeline separates today's network data from older activity. Nothing is sent when opening a case.
+- Enable **Reverse DNS** and **RDAP** in Settings for new public sources. Select each separately under **Scheduled ban reviews** for ongoing checks. Upgrading preserves your existing provider selections. DNS verification adds up to eight forward queries per uncached address.
+- **Manual AbuseIPDB reporting** is off by default. Review the [eligibility, privacy and approval steps](sentinel/DOCS.md#investigation-dossier-and-abuse-reporting) before enabling it. Imported bans alone never qualify. No report is sent automatically.
 
 Back up Sentinel first. In Home Assistant, update **HA Sentinel** under **Settings → Apps** and update the companion separately in HACS. Restart Home Assistant after the HACS change. Open **System Health** in Sentinel to check both versions. Companion snapshots must be enabled for the version check. Recent version mismatches appear across the dashboard. Stale signals stay unconfirmed.
 

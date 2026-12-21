@@ -371,7 +371,7 @@ export function threatFeeds(db, settings, request = fetch, clock = Date.now) {
     load(a);
     const old = rows.get(a.id),
       current = indexes.get(a.id);
-    const headers = { "User-Agent": "HA-Sentinel/2.1.0" };
+    const headers = { "User-Agent": "HA-Sentinel/2.2.0" };
     if (current && old.etag) headers["If-None-Match"] = old.etag;
     reserve.run(clock(), a.id);
     reload(a);

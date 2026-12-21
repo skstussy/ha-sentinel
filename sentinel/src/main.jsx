@@ -2080,6 +2080,32 @@ function SettingsForm({ page, config, health, demo, action, usage }) {
               }
             />
           ))}
+          <label className="line">
+            <input
+              type="checkbox"
+              disabled={demo}
+              checked={!!c.allowReporting}
+              onChange={(e) => change("allowReporting", e.target.checked)}
+            />
+            Allow manual AbuseIPDB reporting
+          </label>
+          <small>
+            Each public submission requires recent local web login evidence and
+            a separate preview and approval. No automatic reports.
+          </small>
+          <label className="line">
+            <input
+              type="checkbox"
+              disabled={demo}
+              checked={!!c.correlateSessions}
+              onChange={(e) => change("correlateSessions", e.target.checked)}
+            />
+            Correlate successful sign-ins from a trusted forwarder
+          </label>
+          <small>
+            Requires an authenticated forwarder. Retains only the IP and latest
+            receipt time locally until retention expires. No session tokens.
+          </small>
           <RateSettings
             config={c}
             hours={c.cacheHours}

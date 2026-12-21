@@ -416,6 +416,8 @@ export const feedCatalog = {
   ],
 };
 export const reviewProviders = [
+  "RDAP",
+  "Reverse DNS",
   "AbuseIPDB",
   "ProxyCheck",
   "ipapi.is",

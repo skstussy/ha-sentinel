@@ -53,6 +53,8 @@ export const configSchema = z.strictObject({
       ),
     )
     .default(quotaDefaults),
+  allowReporting: z.boolean().default(false),
+  correlateSessions: z.boolean().default(false),
   osintMode: z.enum(["passive", "active"]).default("passive"),
   proxyMinutes: z.int().min(1).max(15).default(15),
   cleanMinutes: z.int().min(10).max(60).default(60),
@@ -198,9 +200,26 @@ export function parseLog(data) {
     (p) =>
       p === route || (p !== "/" && p !== "/api/" && route?.startsWith(p + "/")),
   );
-  const agent = agents.find(
-    (a) => tail.includes(" (" + a) || tail.includes(" " + a + "/"),
-  );
+  // HA appends a client string after the quoted URL. Only retain coarse, fixed families.
+  const ua = tail.match(/^ Requested URL: '.{0,8192}?'\. \((.*)\)$/)?.[1] ?? "";
+  const app = /Home ?Assistant(?:\/| |$)/i.test(ua);
+  const agent = app
+    ? "Home Assistant"
+    : /\bEdg(?:A|iOS)?\//.test(ua)
+      ? "Edg"
+      : /\bCriOS\//.test(ua)
+        ? "Chrome"
+        : /\bFxiOS\//.test(ua)
+          ? "Firefox"
+          : agents.find((a) => ua.startsWith(a) || ua.includes(" " + a + "/"));
+  const os = [
+    [/Android/i, "Android"],
+    [/iPhone|iPad|iOS/i, "iOS"],
+    [/Windows NT/i, "Windows"],
+    [/CrOS/i, "ChromeOS"],
+    [/Macintosh|Mac OS X/i, "macOS"],
+    [/Linux/i, "Linux"],
+  ].find(([r]) => r.test(ua))?.[1];
   return {
     ip: address,
     endpoint: endpoint
@@ -208,6 +227,8 @@ export function parseLog(data) {
       : undefined,
     method: paths[endpoint] || "Unknown",
     agent,
+    ...(os && { os }),
+    ...(app && { companion: true }),
     source: "Home Assistant log",
   };
 }

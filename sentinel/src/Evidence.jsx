@@ -52,8 +52,10 @@ export function ReviewSettings({ config, change, demo }) {
       <small>
         Requires Active mode and enabled providers. Select which services may be
         used below. AbuseIPDB, ProxyCheck and ipapi.is receive the address. Tor
-        and X4BNet compare locally. Trusted and protected sources are skipped.
-        Checks share the cache and all provider limits.
+        and X4BNet compare locally. RDAP sends the IP to its registry. Reverse
+        DNS asks the resolver for names and verifies their addresses. Trusted
+        and protected sources are skipped. Checks share the cache and all
+        provider limits.
       </small>
       <div className="feedOptions">
         {reviewProviders.map((name) => (

@@ -98,6 +98,14 @@ const topics = {
     "Compare when each service checked the address and what it actually observed. A network label alone cannot establish who signed in.",
     [
       [
+        "Intelligence and DNS",
+        "In Investigation Centre choose Intelligence. A confirmed name resolves back to this IP. A mismatch may be stale. RDAP identifies a network registration and sometimes its abuse contact. Neither establishes who signed in.",
+      ],
+      [
+        "When can I report abuse?",
+        "Enable manual reporting in Settings. Three new HA web login failures in 24 hours are required. Verify repeated abuse yourself. Review the exact public fields before approving. An imported ban or a high score cannot qualify alone.",
+      ],
+      [
         "VPN disputed",
         "At least one current source flagged a VPN and another explicitly disagreed. The disagreement stays visible even if more sources take one side. Look at the dated rows before drawing a conclusion.",
       ],

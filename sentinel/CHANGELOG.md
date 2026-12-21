@@ -1,3 +1,10 @@
+# 2.2.0
+
+- Investigation Centre adds an Intelligence tab with network registration, a DNS and event timeline, client families and a local report review.
+- Reverse DNS verifies up to eight PTR names and caches missing records. RDAP reads public organisation details and designated abuse contacts. Both providers are optional in scheduled reviews. Existing provider limits and selections are preserved.
+- Optional successful sign-in correlation uses an authenticated forwarder. Optional AbuseIPDB reporting requires local evidence, preview and individual approval. Both features start off.
+- Back up first. Update the monitoring app and HACS companion separately. Restart Home Assistant after updating the companion.
+
 # 2.1.0
 
 - Explore Campaign Intelligence from the sidebar or Command Center. Compare related networks across days, select sources in the interactive graph and replay dated activity. Phone layouts support swiping. Privacy mode hides group details.

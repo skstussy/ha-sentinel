@@ -178,7 +178,10 @@ export function banReviews(store, intel, budget) {
       entry.review[name] = {
         status,
         checked: result.checkedAt,
-        evidence: evidence ?? entry.review[name]?.evidence,
+        evidence:
+          name === "Reverse DNS" && result.noPtr
+            ? undefined
+            : (evidence ?? entry.review[name]?.evidence),
       };
       const gate = usage[name];
       if (status === "Rate limited" && gate?.until && !gate.disabled)

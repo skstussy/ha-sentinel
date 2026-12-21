@@ -1,3 +1,4 @@
+import { reportCentre } from "./reports.mjs";
 import { weekly } from "./response.mjs";
 import { ipTools } from "./iptools.mjs";
 import { providerNames } from "./shared.mjs";
@@ -73,6 +74,11 @@ export async function makeApp(env = process.env, args = process.argv) {
     ? null
     : await (await import("./home.mjs")).connect(store, health, env, opts);
   const tools = live?.tools || ipTools(store);
+  const reports = reportCentre(store, {
+    budget: live?.budget,
+    key: opts.abuseipdb || env.ABUSEIPDB_KEY,
+    demo,
+  });
   const sessions = new Map(),
     attempts = new Map();
   const password = opts.backup_key || env.BACKUP_KEY;
@@ -156,6 +162,19 @@ export async function makeApp(env = process.env, args = process.argv) {
       !ok(env.INGEST_KEY, req.get("x-sentinel-key"))
     )
       return res.sendStatus(401);
+    if (req.body?.success === true) {
+      const address = ip(req.body.ip);
+      if (
+        !address ||
+        Object.keys(req.body).length !== 2 ||
+        !store.config.correlateSessions
+      )
+        return res.sendStatus(400);
+      store.db
+        .prepare("INSERT OR REPLACE INTO successful_sessions VALUES(?,?)")
+        .run(address, Date.now());
+      return res.status(202).end();
+    }
     const e = metadata(req.body);
     if (!e) return res.sendStatus(400);
     live.receive(e);
@@ -215,6 +234,22 @@ export async function makeApp(env = process.env, args = process.argv) {
     req.actor ??= demo ? "demo" : "admin";
     next();
   });
+  app.get("/api/dossier", (req, res) => {
+    const address = ip(req.query.ip);
+    if (!address) return res.status(400).json({ error: "Invalid case." });
+    res.json(reports.read(address, req.peer));
+  });
+  for (const operation of ["preview", "submit"]) {
+    app.post("/api/abuse/" + operation, async (req, res) => {
+      const result = await reports[operation](
+        req.body,
+        req.sessionId ?? req.actor,
+        req.peer,
+        req.actor,
+      );
+      res.status(result.error ? 400 : 200).json(result);
+    });
+  }
   app.get("/api/weekly", (req, res) =>
     res.json(weekly(store.db, req.query.previous === "1" ? 1 : 0)),
   );

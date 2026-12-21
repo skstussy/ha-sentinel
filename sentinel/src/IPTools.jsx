@@ -399,7 +399,9 @@ function Bulk({ state, api, onQueue, busy }) {
               ? "shared list"
               : p === "RDAP"
                 ? "up to two requests per IP"
-                : "one request per uncached IP"}
+                : p === "Reverse DNS"
+                  ? "up to nine DNS queries per IP"
+                  : "one request per uncached IP"}
           </small>
         ))}
         {!enabled.length && (
@@ -453,7 +455,15 @@ function Providers({ result, state, enqueue, busy }) {
                 d.org,
                 d.isp,
                 d.owner,
-                d.host,
+                d.registrant,
+                d.registry,
+                d.abuseContact,
+                d.noPtr && "No PTR record",
+                d.names?.length
+                  ? d.names
+                      .map((x) => x.name + " (" + x.status + ")")
+                      .join(" · ")
+                  : d.host,
                 d.networkType,
                 d.activity,
                 d.noise != null &&
@@ -527,9 +537,10 @@ function Providers({ result, state, enqueue, busy }) {
         <>
           <small>
             Only checked providers can receive this IP. Tor and X4BNet download
-            shared lists. RDAP can use two requests. Cached results are reused.
-            Sentinel keeps the IP, provider, time and reputation verdicts in
-            Investigation Centre until you clear them.
+            shared lists. RDAP can use two requests. Reverse DNS can use nine
+            resolver queries. Cached results are reused. Sentinel keeps the IP,
+            provider, time and reputation verdicts in Investigation Centre until
+            you clear them.
           </small>
           <button
             className="primary"

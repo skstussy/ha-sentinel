@@ -144,8 +144,8 @@ test("installed versions are honest about missing, stale or mismatched signals",
   await expect(p.getByText("Snapshots disabled")).toBeVisible();
   for (const [version, age, expected] of [
     ["1.9.0", 0, "Version mismatch"],
-    ["2.1.0", 180000, "No recent version signal"],
-    ["2.1.0", 0, "Versions match"],
+    ["2.2.0", 180000, "No recent version signal"],
+    ["2.2.0", 0, "Versions match"],
   ]) {
     await p.route("**/api/state?*", async (route) => {
       const response = await route.fetch(),
