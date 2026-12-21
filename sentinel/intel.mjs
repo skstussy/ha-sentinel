@@ -22,7 +22,9 @@ function shorten(s) {
 async function request(url, headers = {}, plain = false, observe) {
   const res = await fetch(url, {
     headers,
-    signal: AbortSignal.timeout(4800),
+    signal: AbortSignal.timeout(
+      new URL(url).hostname === "metrics.torproject.org" ? 12000 : 4800,
+    ),
     redirect: "error",
   });
   observe(res);
@@ -340,16 +342,27 @@ export function intelligence(
         return { ...value, status: "Checked" };
       })
       .catch((error) => {
-        const status = /^HTTP (401|403)$/.test(error.message)
-          ? "Access denied"
-          : error.message === "HTTP 429" || error.message === "Rate limited"
-            ? "Rate limited"
-            : error.name === "TimeoutError"
-              ? "Timed out"
-              : error.message === "HTTP 404" ||
-                  ["ENODATA", "ENOTFOUND"].includes(error.code)
-                ? "No match"
-                : "Unavailable";
+        const status = [
+          "Historical database error",
+          "Unverified historical response",
+          "Inconclusive history",
+        ].includes(error.message)
+          ? error.message
+          : /^HTTP 5/.test(error.message)
+            ? "Upstream error"
+            : error.cause?.code
+              ? "Connection error"
+              : /^HTTP (401|403)$/.test(error.message)
+                ? "Access denied"
+                : error.message === "HTTP 429" ||
+                    error.message === "Rate limited"
+                  ? "Rate limited"
+                  : error.name === "TimeoutError"
+                    ? "Timed out"
+                    : error.message === "HTTP 404" ||
+                        ["ENODATA", "ENOTFOUND"].includes(error.code)
+                      ? "No match"
+                      : "Unavailable";
         health[p] = status;
         return { status };
       })
@@ -401,6 +414,12 @@ export function intelligence(
                   : ["Missing key", "Passive mode"].includes(status)
                     ? "skipped"
                     : "failed";
+          if (
+            p !== "GeoLite2" &&
+            ["success", "failed"].includes(category) &&
+            status !== "No match"
+          )
+            budget.outcome?.(p, data ? "Checked" : status);
           if (p !== "GeoLite2")
             store?.activity?.record(p, category, elapsed, Date.now());
           const key = p + " " + category;
@@ -511,7 +530,7 @@ export function intelligence(
         name,
         hits,
         requests:
-          missing || gate?.disabled
+          missing || gate?.disabled || gate?.until
             ? 0
             : groups.size * (name === "RDAP" ? 2 : 1),
         paused: !!gate?.disabled,

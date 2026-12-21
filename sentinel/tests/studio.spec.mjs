@@ -141,8 +141,8 @@ test("installed versions are honest about missing, stale or mismatched signals",
   await expect(p.getByText("Snapshots disabled")).toBeVisible();
   for (const [version, age, expected] of [
     ["1.9.0", 0, "Version mismatch"],
-    ["2.0.7", 180000, "No recent version signal"],
-    ["2.0.7", 0, "Versions match"],
+    ["2.0.8", 180000, "No recent version signal"],
+    ["2.0.8", 0, "Versions match"],
   ]) {
     await p.route("**/api/state?*", async (route) => {
       const response = await route.fetch(),
@@ -162,4 +162,59 @@ test("installed versions are honest about missing, stale or mismatched signals",
   await nav(p, "Notifications");
   await expect(p.getByLabel("Hide addresses on mobile alerts")).toBeChecked();
   await expect(p.getByText("Send delivery test")).toBeDisabled();
+});
+
+test("provider status, storage, case organizer, in-memory drafts and globe tour", async ({
+  page: p,
+}) => {
+  await nav(p, "Command Center");
+  await p.getByText("Investigation brief").click();
+  await expect(p.getByText("Possible campaigns")).toBeVisible();
+  await p
+    .locator(".revStrip button")
+    .filter({ hasText: "need attention" })
+    .click();
+  await expect(
+    p.locator(".revProvider").filter({ hasText: "CollecTor" }),
+  ).toContainText("On demand");
+  await expect(
+    p.locator(".revProvider").first().locator(".revBars span"),
+  ).toHaveCount(7);
+  await p.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await p.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+  ).toBeLessThanOrEqual(1);
+  await p.setViewportSize({ width: 1440, height: 960 });
+  await nav(p, "System Health");
+  await expect(p.getByText("Verify forwarding")).toBeDisabled();
+  await expect(p.getByText("Run maintenance")).toBeDisabled();
+  await nav(p, "Investigation Centre");
+  const note = p.getByLabel("Investigation note");
+  await note.fill("Temporary demo draft");
+  const cases = p.locator(".caseList button");
+  const first = await p.locator(".caseGrid article h2").innerText();
+  await cases.nth(1).click();
+  await expect(note).toHaveValue("");
+  await cases.filter({ hasText: first.trim() }).first().click();
+  await expect(note).toHaveValue("Temporary demo draft");
+  await p.getByText("Discard draft").click();
+  await expect(note).toHaveValue("");
+  await p.getByText(/Organize cases/).click();
+  await p.locator(".revPick input").first().check();
+  await p.getByLabel("Case tag").fill("demo tag");
+  await p.getByRole("button", { name: "Add tag", exact: true }).click();
+  await expect(cases.first()).toContainText("demo tag");
+  await p.getByLabel("Filter case sources").fill("demo tag");
+  await expect(cases).toHaveCount(1);
+  await nav(p, "Command Center");
+  await p.getByRole("button", { name: "Replay", exact: true }).click();
+  await p.getByText("Globe tour", { exact: true }).click();
+  await expect(p.locator(".replay .sphere")).toBeVisible();
+  await expect(p.getByText("Activity heat")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await p.getByText("Leave globe tour").click();
+  await p.getByText("Review this source").click();
+  await expect(p.locator(".caseGrid article h2")).toBeVisible();
 });

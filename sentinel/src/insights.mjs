@@ -296,6 +296,7 @@ export function reputation(rows, ban, history = [], initial) {
       reports,
       ...(origin && { origin }),
       ...(vpn != null && { vpn, vpnKind, vpnSeen }),
+      ...(tor != null && { tor }),
     });
   }
   return series.sort((a, b) => b.at - a.at || a.name.localeCompare(b.name));

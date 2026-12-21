@@ -445,6 +445,13 @@ export function Signals({ profile: p, compact = false, state, threat }) {
           <small>
             {p.positive} positive · {p.negative} negative · {p.families}{" "}
             supporting evidence {p.families === 1 ? "type" : "types"}
+            {!compact && (
+              <span>
+                {" "}
+                · Server and range lists count as one type. Stale signals do not
+                vote.
+              </span>
+            )}
           </small>
         </div>
         {!compact && <Radar profile={p} />}
@@ -523,6 +530,7 @@ export function ToolSignals({ r, state }) {
   );
 }
 
+import { HistoryGrid } from "./Revision.jsx";
 function Checks({
   series,
   banned,
@@ -631,86 +639,89 @@ function Checks({
   if (list.length === 0) return null;
   const row = list[index];
   return (
-    <div className="evChecks">
-      <div>
-        <History size={16} /> Evidence replay · {index + 1}/{list.length}
-        <Help
-          topic="replay"
-          label="How replay works"
-          first="Evidence checkpoint"
-        />
-        {list.length > 1 && (
-          <button
-            className="btn"
-            onClick={() => {
-              if (index === list.length - 1) seek(0);
-              play(!running);
-            }}
-          >
-            {running ? <Pause size={14} /> : <Play size={14} />}
-            {running ? "Pause checks" : "Play checks"}
-          </button>
-        )}
-      </div>
-      {list.length > 1 && (
-        <input
-          aria-label="Evidence checkpoint"
-          type="range"
-          min="0"
-          max={list.length - 1}
-          value={index}
-          onChange={(e) => {
-            play(false);
-            seek(+e.target.value);
-          }}
-        />
-      )}
-      {failed && <small>Listing history unavailable</small>}
-      {list.length > 1 && (
-        <div className="workMarkers" aria-hidden="true">
-          {list.map((v, i) =>
-            i === index || i % Math.ceil(list.length / 100) === 0 ? (
-              <i
-                key={i}
-                data-now={i === index}
-                style={{ left: (i * 100) / (list.length - 1) + "%" }}
-              />
-            ) : null,
+    <>
+      <HistoryGrid {...{ series, banned, eventTime, hours, entries }} />
+      <div className="evChecks">
+        <div>
+          <History size={16} /> Evidence replay · {index + 1}/{list.length}
+          <Help
+            topic="replay"
+            label="How replay works"
+            first="Evidence checkpoint"
+          />
+          {list.length > 1 && (
+            <button
+              className="btn"
+              onClick={() => {
+                if (index === list.length - 1) seek(0);
+                play(!running);
+              }}
+            >
+              {running ? <Pause size={14} /> : <Play size={14} />}
+              {running ? "Pause checks" : "Play checks"}
+            </button>
           )}
         </div>
-      )}
-      <button
-        className="btn"
-        aria-pressed={delta}
-        onClick={() => {
-          changes(!delta);
-          play(false);
-          seek(null);
-        }}
-      >
-        Changes only
-      </button>
-      <div key={index} className="evFrame">
-        <b>{row.name}</b>
-        <span>{row.label || "Provider check"}</span>
-        {row.transition && (
-          <small>Provider evidence at this check · {row.transition}</small>
+        {list.length > 1 && (
+          <input
+            aria-label="Evidence checkpoint"
+            type="range"
+            min="0"
+            max={list.length - 1}
+            value={index}
+            onChange={(e) => {
+              play(false);
+              seek(+e.target.value);
+            }}
+          />
         )}
-        <small>{date(row.at)}</small>
+        {failed && <small>Listing history unavailable</small>}
+        {list.length > 1 && (
+          <div className="workMarkers" aria-hidden="true">
+            {list.map((v, i) =>
+              i === index || i % Math.ceil(list.length / 100) === 0 ? (
+                <i
+                  key={i}
+                  data-now={i === index}
+                  style={{ left: (i * 100) / (list.length - 1) + "%" }}
+                />
+              ) : null,
+            )}
+          </div>
+        )}
+        <button
+          className="btn"
+          aria-pressed={delta}
+          onClick={() => {
+            changes(!delta);
+            play(false);
+            seek(null);
+          }}
+        >
+          Changes only
+        </button>
+        <div key={index} className="evFrame">
+          <b>{row.name}</b>
+          <span>{row.label || "Provider check"}</span>
+          {row.transition && (
+            <small>Provider evidence at this check · {row.transition}</small>
+          )}
+          <small>{date(row.at)}</small>
+        </div>
+        {(banned || eventTime) && (
+          <small>
+            {banned ? "At ban time" : "At the latest failure"} ·{" "}
+            {history?.coverage
+              ? history.coverage +
+                " commercial lists available · " +
+                (history.hits.map((x) => x.operator).join(", ") ||
+                  "No server match")
+              : "No preceding commercial snapshot available."}{" "}
+            Later checks describe later evidence.
+          </small>
+        )}
       </div>
-      {(banned || eventTime) && (
-        <small>
-          {banned ? "At ban time" : "At the latest failure"} ·{" "}
-          {history?.coverage
-            ? history.coverage +
-              " commercial lists available · " +
-              (history.hits.map((x) => x.operator).join(", ") ||
-                "No server match")
-            : "No preceding commercial snapshot available."}{" "}
-          Later checks describe later evidence.
-        </small>
-      )}
-    </div>
+    </>
   );
 }
 

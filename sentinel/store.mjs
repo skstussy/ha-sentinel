@@ -245,6 +245,18 @@ export function database(
     ).all(Date.now());
     return {
       all,
+      storage: {
+        pageBytes: q("PRAGMA page_size").get().page_size,
+        pages: q("PRAGMA page_count").get().page_count,
+        free: q("PRAGMA freelist_count").get().freelist_count,
+        cache: q("SELECT count(*) n FROM provider_cache WHERE expires>?").get(
+          Date.now(),
+        ).n,
+        retained: q("SELECT count(*) n FROM monitor_events").get().n,
+        expired: q(
+          "SELECT count(*) n FROM provider_cache WHERE expires<=?",
+        ).get(Date.now()).n,
+      },
       activity: activityLog.snapshot(Date.now() - config.retention * day),
       totals: snapshot({ db, sensors, config }, health, native).values,
       cases: cases.list(),
@@ -354,7 +366,16 @@ export function database(
   function action(body, actor, peer) {
     const { action, id, confirmed, minutes = 0 } = body;
     const address = ip(body.ip);
-    if (["case-file", "registry", "remove-registry"].includes(action))
+    if (action === "storage-maintenance") {
+      if (body.confirmed !== true) return "Confirm cleanup first.";
+      purge();
+      db.exec("PRAGMA optimize");
+      audit(actor, "Applied retention and optimized storage");
+      return;
+    }
+    if (
+      ["case-meta", "case-file", "registry", "remove-registry"].includes(action)
+    )
       return hub.change(body, actor);
     let target = "";
     if (action === "save-reviewed-cache") {

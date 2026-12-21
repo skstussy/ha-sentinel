@@ -51,6 +51,95 @@ export function centre(db, audit, config) {
   db.exec(`CREATE TABLE IF NOT EXISTS dossiers(ip TEXT PRIMARY KEY,updated INTEGER,stage TEXT,revision INTEGER,initial TEXT,changes TEXT);
  CREATE TABLE IF NOT EXISTS registry(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT,target TEXT,label TEXT,agent TEXT,days INTEGER,provider TEXT,due INTEGER,result TEXT, UNIQUE(kind,target));`);
   const q = (s) => db.prepare(s);
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS case_meta(ip TEXT PRIMARY KEY REFERENCES dossiers(ip) ON DELETE CASCADE,pinned INTEGER,tags TEXT,due INTEGER)",
+  );
+  const metadata = z.strictObject({
+    action: z.literal("case-meta"),
+    items: z
+      .array(
+        z.strictObject({ ip: z.string(), revision: z.int().nonnegative() }),
+      )
+      .min(1)
+      .max(100),
+    pin: z.boolean().optional(),
+    tag: z
+      .string()
+      .trim()
+      .min(1)
+      .max(28)
+      .refine((v) => !!cleanNote(v) && /^[\p{L}\p{N} _-]+$/u.test(v))
+      .optional(),
+    remove: z.boolean().optional(),
+    days: z
+      .union([z.literal(0), z.literal(1), z.literal(7), z.literal(30)])
+      .optional(),
+  });
+  function manage(body, actor, now) {
+    const parsed = metadata.safeParse(body);
+    if (!parsed.success) return "Invalid case selection or tag.";
+    const { items, pin, tag, remove, days } = parsed.data;
+    if (
+      [pin, tag, days].filter((v) => v != null).length !== 1 ||
+      (remove != null && !tag)
+    )
+      return "Choose a single action.";
+    db.exec("SAVEPOINT case_edit");
+    try {
+      for (const item of items) {
+        const address = ip(item.ip),
+          old = address && file(address),
+          initial = old?.initial || (address && evidence(address));
+        if (
+          !initial ||
+          (old?.revision || 0) !== item.revision ||
+          old?.changes.length >= 200
+        )
+          throw Error();
+        const prior = q("SELECT * FROM case_meta WHERE ip=?").get(address),
+          tags = new Set(JSON.parse(prior?.tags || "[]"));
+        if (tag) {
+          if (remove) tags.delete(tag);
+          else tags.add(tag);
+        }
+        if (tags.size > 12) throw Error();
+        const stage = old?.stage || "New",
+          changes = old?.changes || [];
+        const reason =
+          pin != null
+            ? pin
+              ? "Pinned"
+              : "Unpinned"
+            : tag
+              ? (remove ? "Removed tag " : "Added tag ") + tag
+              : days
+                ? "Reminder in " + days + " days"
+                : "Reminder cleared";
+        changes.push({ time: now, stage, reason, note: "", attachment: "" });
+        q(
+          "INSERT INTO dossiers VALUES(?,?,?,?,?,?) ON CONFLICT(ip) DO UPDATE SET updated=excluded.updated,revision=excluded.revision,changes=excluded.changes",
+        ).run(
+          address,
+          now,
+          stage,
+          item.revision + 1,
+          JSON.stringify(initial),
+          JSON.stringify(changes),
+        );
+        q("INSERT OR REPLACE INTO case_meta VALUES(?,?,?,?)").run(
+          address,
+          Number(pin ?? prior?.pinned ?? false),
+          JSON.stringify([...tags]),
+          days == null ? prior?.due || 0 : days ? now + days * day : 0,
+        );
+      }
+      audit(actor, "Updated case organisation", String(items.length));
+      db.exec("RELEASE case_edit");
+    } catch {
+      db.exec("ROLLBACK TO case_edit;RELEASE case_edit");
+      return "No cases changed. Check retained evidence, revisions and the 12-tag limit.";
+    }
+  }
   const registry = () => q("SELECT * FROM registry ORDER BY id DESC").all();
   const file = (address) => {
     const row = q("SELECT * FROM dossiers WHERE ip=?").get(address);
@@ -91,6 +180,7 @@ export function centre(db, audit, config) {
   }
   function change(body, actor) {
     const now = Date.now();
+    if (body.action === "case-meta") return manage(body, actor, now);
     if (body.action === "case-file") {
       const parsed = entry.safeParse(body),
         address = ip(body.ip);
@@ -119,7 +209,9 @@ export function centre(db, audit, config) {
       const changes = old?.changes || [];
       if (changes.length >= 200) return "Case history is full.";
       changes.push({ time: now, stage, note, reason, attachment });
-      q("INSERT OR REPLACE INTO dossiers VALUES(?,?,?,?,?,?)").run(
+      q(
+        "INSERT INTO dossiers VALUES(?,?,?,?,?,?) ON CONFLICT(ip) DO UPDATE SET updated=excluded.updated,revision=excluded.revision,stage=excluded.stage,changes=excluded.changes",
+      ).run(
         address,
         now,
         stage,
@@ -249,8 +341,14 @@ export function centre(db, audit, config) {
     recheck,
     summary: () =>
       q(
-        "SELECT ip,stage,revision,updated FROM dossiers ORDER BY updated DESC",
-      ).all(),
+        "SELECT d.ip,stage,revision,updated,pinned,tags,m.due FROM dossiers d LEFT JOIN case_meta m ON d.ip=m.ip ORDER BY updated DESC",
+      )
+        .all()
+        .map(({ pinned, tags, due, ...row }) =>
+          tags
+            ? { ...row, pinned: !!pinned, tags: JSON.parse(tags), due }
+            : row,
+        ),
     purge: (cutoff) => q("DELETE FROM dossiers WHERE updated<?").run(cutoff),
   };
 }

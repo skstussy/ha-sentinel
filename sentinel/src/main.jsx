@@ -66,6 +66,8 @@ import "./studio.css";
 import "./evidence.css";
 import "./help.css";
 import "./workbench.css";
+import "./revision.css";
+import { Providers, VersionNotice } from "./Revision.jsx";
 import { Onboarding, ProviderTests } from "./Workbench";
 import { Centre } from "./Centre";
 import { IPTools } from "./IPTools";
@@ -107,6 +109,7 @@ const pages = [
   "Investigation Centre",
   "System Health",
   "IP Tools",
+  "Providers",
 ];
 const icons = [
   LayoutDashboard,
@@ -125,6 +128,7 @@ const icons = [
   FolderSearch,
   Activity,
   Telescope,
+  Activity,
 ];
 const date = (t) =>
   new Date(t).toLocaleString("en-GB", {
@@ -181,6 +185,7 @@ function Modal({ close, children, panel = false }) {
   );
 }
 function App() {
+  const drafts = useRef(new Map());
   const caseMemory = useRef({}),
     guide = useRef({});
 
@@ -226,6 +231,8 @@ function App() {
         error(e.message);
         if (e.message === "Authentication required") {
           revision.current = "";
+          drafts.current.clear();
+          caseMemory.current = {};
           update(null);
           setWall(false);
           choose(null);
@@ -257,7 +264,7 @@ function App() {
     setFilter(f);
     choose(null);
     window.scrollTo(0, 0);
-    if (n === 13 && !f.sourceIp && !f.vpn) {
+    if (n === 13 && !f.bucket && !f.sourceIp && !f.vpn) {
       const scroll = caseMemory.current.scroll || 0;
       requestAnimationFrame(() => window.scrollTo(0, scroll));
     }
@@ -451,28 +458,30 @@ function App() {
           </button>
         </div>
         <nav>
-          {[0, 12, 1, 2, 3, 10, 13, 4, 15, 5, 6, 7, 8, 11, 14, 9].map((i) => {
-            const p = pages[i];
-            let Icon = icons[i];
-            return (
-              <React.Fragment key={p}>
-                {[0, 4, 7].includes(i) && (
-                  <label>
-                    {{ 0: "Monitoring", 4: "Protection", 7: "System" }[i]}
-                  </label>
-                )}
-                <button
-                  title={p}
-                  onClick={() => go(i)}
-                  className={page === i ? "active" : ""}
-                >
-                  <Icon />
-                  <span>{p}</span>
-                  {i === 1 && <i />}
-                </button>
-              </React.Fragment>
-            );
-          })}
+          {[0, 12, 1, 2, 3, 10, 13, 4, 15, 5, 6, 7, 8, 11, 14, 16, 9].map(
+            (i) => {
+              const p = pages[i];
+              let Icon = icons[i];
+              return (
+                <React.Fragment key={p}>
+                  {[0, 4, 7].includes(i) && (
+                    <label>
+                      {{ 0: "Monitoring", 4: "Protection", 7: "System" }[i]}
+                    </label>
+                  )}
+                  <button
+                    title={p}
+                    onClick={() => go(i)}
+                    className={page === i ? "active" : ""}
+                  >
+                    <Icon />
+                    <span>{p}</span>
+                    {i === 1 && <i />}
+                  </button>
+                </React.Fragment>
+              );
+            },
+          )}
         </nav>
         <div className="base">
           <button
@@ -633,6 +642,8 @@ function App() {
             are available via Reports.
           </p>
         )}
+        {!wall && page !== 14 && <VersionNotice state={state} go={go} />}
+        {page === 16 && <Providers {...{ state, go, action }} />}
         {page === 0 && (
           <>
             <Health state={state} go={go} />
@@ -705,6 +716,8 @@ function App() {
             </div>
             {replaying ? (
               <Replay
+                state={state}
+                initialCampaign={filter.campaign}
                 profiles={state.profiles}
                 {...{
                   all,
@@ -731,6 +744,8 @@ function App() {
           <Centre
             memory={caseMemory}
             initialVPN={!!filter.vpn}
+            initialBucket={filter.bucket}
+            drafts={drafts}
             initial={filter.sourceIp}
             masked={p.mask || p.privacy}
             {...{ state, action, go, api }}

@@ -63,6 +63,7 @@ const dots = (
 );
 export function World({
   focusASN,
+  heatTime,
   events,
   config,
   open,
@@ -1002,6 +1003,16 @@ export function World({
                       <title>{rings[id][0]}</title>
                     </circle>
                   ))}
+                  {heatTime > 0 && (
+                    <circle
+                      className="revHalo"
+                      r={21 + Math.min(44, Math.log2(n + 1) * 6)}
+                      fill={color}
+                      stroke="none"
+                      opacity={heatTime - e.time < 3600000 ? 0.28 : 0.08}
+                      pointerEvents="none"
+                    />
+                  )}
                   {(replay || command) && !calm && (
                     <circle className="arrive2" r="15" pointerEvents="none" />
                   )}

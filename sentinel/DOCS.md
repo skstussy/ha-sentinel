@@ -118,7 +118,7 @@ All four start off, including on upgrades. Keep the Home Assistant theme or sele
 - **[X4BNet](https://github.com/X4BNet/lists_vpn)** needs no key. Sentinel downloads the MIT-licensed VPN-only list for the requested IP family from GitHub and matches CIDRs locally. IPv4 and IPv6 share one budget. Each list is cached separately across restarts and refreshed on the next active lookup after 24 hours. A passive lookup can use an unexpired list. An absent or invalid list gives no verdict. An unlisted network could still be a VPN. No lists are bundled with the app.
 - **[ProxyCheck v3](https://proxycheck.io/api/)** receives each uncached public IP. Optional server key `proxycheck` or `PROXYCHECK_KEY`. Use a private server key only. The API requires it in the outbound HTTPS query, so keep outbound URL logs private. The free ceilings are 100 per day without a key and 1,000 with a key. Sentinel enforces the lower cap if you remove the key. The anonymous cache accepts 1–15 minutes and defaults to 15. The clean cache accepts 10–60 minutes and defaults to 60.
 - **[ipapi.is](https://ipapi.is/developers.html)** receives each uncached public IP. Use a free lookup-only key in `ipapi_is` or `IPAPI_IS_KEY`. Sentinel sends the key in the authorization header. Keyless results lack the required privacy flags, so Sentinel skips requests without a key. The free account ceiling is 1,000 per day. Keep enriched logs and reports private and follow the [data terms](https://ipapi.is/terms.html).
-- **[ExoneraTor](https://metrics.torproject.org/exonerator.html)** needs no key. In **IP Tools** run a local inspection, then choose a retained event or native ban date at least two UTC calendar days old under **Historical Tor check**. Confirm to send the public address and UTC date to Tor Metrics if uncached. Missing dates stay unknown. There are no automatic, scheduled or bulk historical requests. The provider test uses the fixed test IP and 2024-01-01. A result covers the requested date ±1 day and distinguishes relay membership from permission to exit. A missing result, service failure or unrecognized response stays unavailable. Current Tor list results are independent.
+- **[ExoneraTor](https://metrics.torproject.org/exonerator.html)** needs no key. In **IP Tools** run a local inspection, then choose a retained event or native ban date at least two UTC calendar days old under **Historical Tor check**. Confirm to send the public address and UTC date to Tor Metrics if uncached. Missing dates stay unknown. There are no automatic, scheduled or bulk historical requests. The provider test uses Tor’s public relay example 86.59.21.38 on 2010-01-01 UTC. A result covers the requested date ±1 day and distinguishes relay membership from permission to exit. A missing result, service failure or unrecognized response stays unavailable. Current Tor list results are independent.
 
 The local defaults for X4BNet and ExoneraTor are conservative app limits. Reserve quota for other clients. ipapi.is and ExoneraTor use the general 1–24 hour cache. ExoneraTor cache entries include the date. Refresh respects valid entries for all four services. Changes to quotas never reset usage. No provider connects Sentinel to the address being investigated.
 
@@ -250,9 +250,23 @@ Only public unicast addresses qualify for lookups. Remote queries disclose the a
 
 ## Investigation Centre
 
+Inbox counts overlap. A high-priority case can also have conflicting geography or VPN evidence. **Review** excludes legitimate and resolved cases. Select **Organize cases**, choose up to 100 matching sources and apply a pin, tag or reminder. Tags are searchable and limited to 12 per case. Reminders appear in **Due** while the case is retained. Bulk edits update the case history and retention clock. If a selected case changed, the entire edit is rejected. Review the updated cases and select them again.
+
+Unsaved text and status changes stay in memory for up to 100 cases in this dashboard tab. Switching cases or pages restores the draft. Reloading, signing out or closing the tab discards it. Reattach files after navigating away. Save a case to keep its notes. The redacted report excludes notes, tags and attachments.
+
+**Evidence comparison** uses only retained observations at or before the event or ban for its first column. Previous observations are per provider or listing and may have different times. A dash means insufficient data. VPN observations, feed changes, current commercial VPN assessments and historical Tor evidence have different scopes. A matching client or network among other registered devices in loaded logs is a clue only. Confirm the device and fix any outdated password independently before changing a ban.
+
 Choose a retained source or follow **Open case file** from IP Intelligence. **Save case** captures the original retained ban and latest failure evidence available at that moment. Each save appends a timestamped decision. **Legitimate** and **Resolved** require a reason. A conflicting revision is rejected. Refresh before retrying. The related-source view uses shared ASNs or address ranges and cannot establish identity.
 
 A case supports 200 revisions and one plain-text attachment per revision (4 KiB, 600 characters per line, no angle brackets). Never include raw credentials or tokens. **Redacted PDF** downloads a summary containing status, counts, dates and recent decision stages. It omits identifiers, free text, attachments and browser URLs. Review dates and counts before sharing. Case evidence is local to the administrator database, included in encrypted backups and purged after the configured retention period without a case update. Saving a case can preserve its initial snapshot beyond the lifetime of the original event. Registry entries remain until removed.
+
+### Historical Tor archives
+
+1. Select a case with a public address and a reviewed ban or retained event at least two UTC days old. Expand **Historical Tor exit archive** and select the UTC date. Reading an existing index stays local.
+2. Confirm **Download** to request the corresponding monthly file from [Tor CollecTor](https://collector.torproject.org/archive/exit-lists/). The server sees the month and the connection from your installation. Sentinel sends no investigated IP, exact day or case notes. Like local feeds, this on-demand download is available in Passive mode. To disable downloads, set any CollecTor limit to zero. No background downloads or automatic fallback requests run.
+3. After indexing, check coverage. A match means the address was observed as an exit on the selected UTC day. A missing match or missing day cannot rule out Tor. The archive cannot identify who connected or establish that a specific request used Tor. [ExoneraTor](https://metrics.torproject.org/exonerator.html) checks relay records within one day either side of the selected date.
+
+One archive can run at a time. The compressed limit is 32 MiB. Parsing runs in a worker with time, size and record limits. No archive paths are extracted. Sentinel retains up to six monthly indexes for the shorter of event retention or 180 days. An index downloaded during the covered month can be refreshed after one day. Other months can be refreshed after 30 days, subject to retention. Failed downloads leave the prior index intact.
 
 ### Devices and watchlists
 
@@ -289,6 +303,10 @@ Sentinel compares the saved country codes within a single review or event. Provi
 **Device comparison.** Sentinel shows matching Home Assistant warning counts, recognized client names, nearby failures within 15 minutes on either side of the selected event or ban, and prior false-positive cases when available. Compare the address with a session you recognize in **Profile > Security**. Enter its last-used IP and optionally its local timestamp. These inputs stay in the open view and clear on navigation. A matching address and time are clues only. Client names can be generic or spoofed, IPs can be shared, and a last-used time may be much newer than the ban. Sentinel never trusts or unbans an address from a match.
 
 ## Historical attack map
+
+Open **Command Center → Investigation brief** to filter recent failures by severity, inspect changes or replay a possible campaign. Groups require at least two different addresses, a shared ASN or prefix, and a similar method, client or current list match in an overlapping hour window. Only dated activity participates. Shared infrastructure can explain these overlaps. No campaign changes trust or enforcement.
+
+In replay, **Activity heat** scales halos by volume and highlights recent activity relative to the selected frame. **Globe tour** starts playback from the first frame with heat and ASN highlighting. Use **Review this source** to open a case. **All history** clears the group filter. Motion follows the browser and device preferences.
 
 Open **Attack Map > Historical replay**. The replay starts with all loaded dates, independent of the Overview period. Choose **Login attempts only** or **HA bans only** to isolate one source. **From** and **Through** include both dates in the browser's local time. **All history** resets both filters.
 
@@ -334,7 +352,7 @@ Choose Active OSINT for external provider tests.
 | Reverse DNS | Asks the configured resolver for the PTR record of the same address. |
 | RDAP | Uses the same address. The initial registry discovery and lookup each count as a request. |
 | X4BNet | Checks the test address against the shared IPv4 VPN list. |
-| ExoneraTor | Checks the test address on 2024-01-01 UTC. |
+| ExoneraTor | Checks Tor’s public relay example 86.59.21.38 on 2010-01-01 UTC. An unexpected negative is flagged. |
 | Tor | Checks the address against the exit list, downloading the list only when needed. |
 | MaxMind | Requires configured daily updates. Checks access to the City download with a HEAD request. It does not download or replace files. Use **Check databases** for updates. |
 
@@ -356,6 +374,7 @@ Under **Settings → Request limits**, choose each provider and save limits at o
 | ipapi.is | 5 | 100 | 700 | 3,100 |
 | X4BNet | 2 | 4 | 28 | 124 |
 | ExoneraTor | 1 | 24 | 168 | 744 |
+| CollecTor archives | 1 | 3 | 9 | 18 |
 | Tor exit list | 1 | 24 | 168 | 744 |
 | RDAP | 5 | 500 | 3,500 | 15,500 |
 | Reverse DNS | 20 | 1,000 | 7,000 | 31,000 |
@@ -438,6 +457,14 @@ Quiet hours use the server clock and can span midnight. Escalation lets a critic
 New alert options are off by default. Watch matches and first-seen countries or ASNs in retained history can notify below the regular score threshold. Grouped nonurgent deliveries combine alerts over roughly one to two minutes. Automation events remain individual. Reputation alerts compare successive stored verdicts and have a five-minute cooldown per provider. A generic **Send delivery test** requires confirmation, uses saved destinations, bypasses quiet hours and creates no login events. The summary chart uses 12 equal intervals.
 
 ## System health
+
+**Providers** shows successful and failed checks in hourly buckets grouped into seven 24-hour periods. Empty bars mean no recorded checks. Saved cache hits are separate. The dashboard shows usage, error guidance and the most recent success where available. Provider-level failure counters persist across restarts. Three successive failed checks start a 15-minute pause. Further failures double it up to six hours. A successful lookup resets the streak. Longer quota and provider waits still apply. Missing credentials, passive lookups and cache hits do not trigger outage protection.
+
+ExoneraTor has a 12-second timeout. A Tor database problem, inconclusive result, timeout or unexpected page format stays unknown. Verify the service with the public provider test after the cooldown. A valid result is cached by IP and date. Tor can still be unavailable upstream.
+
+**Verify forwarding** writes one uniquely labelled diagnostic warning through Home Assistant and listens for that marker for 15 seconds. It requires a subscribed stream and is limited to once per minute. It may trigger your log automations. No failed login or ban is generated. If it times out, check `system_log.fire_event` and filters on the diagnostic logger. A marker verifies delivery of that warning only.
+
+**Run maintenance** requires confirmation. Back up first. It applies existing retention rules and SQLite optimization. Reusable pages may remain allocated. It preserves saved manual verdicts. The storage estimate excludes backups and temporary logs.
 
 Check the monitoring app version and the companion's most recent version signal. The companion responds to a valid snapshot with a local version event. After two minutes without a response the version is unconfirmed. Stream status and last forwarded failure since startup are separate. Silence alone cannot verify forwarding. Provider remaining budgets are local estimates. The 31-day projection uses the last seven days of calls and cannot measure another application's usage of the same key.
 

@@ -169,32 +169,45 @@ export async function geoDatabases(
       signal: AbortSignal.timeout(timeout),
     };
     budget.take("MaxMind");
-    let res = await fetcher(url, {
-      ...options,
-      headers: {
-        Authorization:
-          "Basic " + Buffer.from(account + ":" + key).toString("base64"),
-      },
-    });
-    budget.observe("MaxMind", res);
-    if ([301, 302, 303, 307, 308].includes(res.status)) {
-      await res.body?.cancel();
-      const location = new URL(res.headers.get("location"));
-      if (
-        location.origin !== "https://" + cdn ||
-        location.username ||
-        location.password
-      )
-        throw Error("Unexpected host");
-      // Do not send account credentials to storage or follow further redirects.
-      res = await fetcher(location.href, options);
+    try {
+      let res = await fetcher(url, {
+        ...options,
+        headers: {
+          Authorization:
+            "Basic " + Buffer.from(account + ":" + key).toString("base64"),
+        },
+      });
       budget.observe("MaxMind", res);
+      if ([301, 302, 303, 307, 308].includes(res.status)) {
+        await res.body?.cancel();
+        const location = new URL(res.headers.get("location"));
+        if (
+          location.origin !== "https://" + cdn ||
+          location.username ||
+          location.password
+        )
+          throw Error("Unexpected host");
+        // Do not send account credentials to storage or follow further redirects.
+        res = await fetcher(location.href, options);
+        budget.observe("MaxMind", res);
+      }
+      if (res.status !== 200) {
+        await res.body?.cancel();
+        throw Error("HTTP " + res.status);
+      }
+      budget.outcome?.("MaxMind", "Checked");
+      return res;
+    } catch (e) {
+      budget.outcome?.(
+        "MaxMind",
+        e.name === "TimeoutError"
+          ? "Timed out"
+          : /HTTP 40[13]/.test(e.message)
+            ? "Access denied"
+            : "Unavailable",
+      );
+      throw e;
     }
-    if (res.status !== 200) {
-      await res.body?.cancel();
-      throw Error("HTTP " + res.status);
-    }
-    return res;
   }
   async function update(kind) {
     const head = await request(kind, "HEAD");

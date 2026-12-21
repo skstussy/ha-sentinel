@@ -456,7 +456,8 @@ export function Verdicts({ series, state }) {
     </>
   );
 }
-function Dossier({ ip, state, action, api, go, select }) {
+import { Inbox, CaseContext, inBucket } from "./Revision.jsx";
+function Dossier({ drafts, ip, state, action, api, go, select }) {
   const [file, load] = useState(null),
     [error, fail] = useState(""),
     [busy, wait] = useState(false);
@@ -495,7 +496,22 @@ function Dossier({ ip, state, action, api, go, select }) {
     return () => {
       dead = true;
     };
-  }, [ip, reload]);
+  }, [ip, reload, state.files?.find((f) => f.ip === ip)?.revision]);
+  const [draft, recover] = useState(() => drafts.current.get(ip));
+  const remember = (e) => {
+    const { reason, note, stage } = e.currentTarget.elements;
+    const saved = {
+      note: note.value,
+      reason: reason.value,
+      stage: stage.value,
+      revision: file.revision || 0,
+    };
+    if (!drafts.current.has(ip) && drafts.current.size >= 100)
+      drafts.current.delete(drafts.current.keys().next().value);
+    drafts.current.set(ip, saved);
+    recover(saved);
+  };
+
   async function save(e) {
     e.preventDefault();
     const form = e.currentTarget,
@@ -515,6 +531,8 @@ function Dossier({ ip, state, action, api, go, select }) {
         attachment: await f.text(),
       });
       if (ok) {
+        drafts.current.delete(ip);
+        recover(null);
         load(null);
         refresh((x) => x + 1);
       }
@@ -546,6 +564,7 @@ function Dossier({ ip, state, action, api, go, select }) {
           {facts.asn ? "· AS" + facts.asn : ""}
         </span>
       </div>
+      <CaseContext {...{ state, ip, rows, facts, ban, api }} />
       <Assessment {...{ state, ip, rows, facts, ban, loading }} />
       <CaseEvidence {...{ state, ip, rows, facts, ban, series, select, api }} />
       <SourceEvidence detail record={ban} context="Ban review" />
@@ -587,11 +606,42 @@ function Dossier({ ip, state, action, api, go, select }) {
       )}
       {error && <p role="alert">{error}</p>}
       {file && (
-        <form key={file.revision || 0} className="stack2" onSubmit={save}>
+        <form
+          key={file.revision || 0}
+          className="stack2"
+          onSubmit={save}
+          onChange={remember}
+        >
+          {draft && (
+            <div className="revNotice">
+              <small>
+                {draft.revision !== (file.revision || 0)
+                  ? "Case changed. Review the new history before saving your draft."
+                  : "Draft kept in this tab until reload. Reattach files after switching cases."}
+              </small>
+              <button
+                type="button"
+                className="btn"
+                onClick={(e) => {
+                  const f = e.currentTarget.form;
+                  drafts.current.delete(ip);
+                  recover(null);
+                  f.elements.note.value = "";
+                  f.elements.reason.value = "";
+                  f.elements.stage.value = file.stage || "New";
+                }}
+              >
+                Discard draft
+              </button>
+            </div>
+          )}
           <div className="tools2">
             <label>
               Case status
-              <select name="stage" defaultValue={file.stage || "New"}>
+              <select
+                name="stage"
+                defaultValue={draft?.stage || file.stage || "New"}
+              >
                 {[
                   "New",
                   "Investigating",
@@ -605,12 +655,21 @@ function Dossier({ ip, state, action, api, go, select }) {
             </label>
             <label>
               Decision reason
-              <input name="reason" maxLength={600} />
+              <input
+                name="reason"
+                defaultValue={draft?.reason || ""}
+                maxLength={600}
+              />
             </label>
           </div>
           <label>
             Investigation note
-            <textarea name="note" maxLength={600} rows="3" />
+            <textarea
+              name="note"
+              defaultValue={draft?.note || ""}
+              maxLength={600}
+              rows="3"
+            />
           </label>
           <label>
             Attach plain text · up to 4 KB
@@ -705,6 +764,8 @@ function Dossier({ ip, state, action, api, go, select }) {
 const regions = new Intl.DisplayNames(["en"], { type: "region" });
 export function Centre({
   memory,
+  drafts,
+  initialBucket,
   state,
   initialVPN,
   initial,
@@ -713,13 +774,20 @@ export function Centre({
   go,
   masked,
 }) {
-  const saved = initial || initialVPN ? {} : memory.current;
+  const saved = initialBucket || initial || initialVPN ? {} : memory.current;
   const [selected, select] = useState(initial || saved.ip || ""),
     [search, set] = useState(saved.search || ""),
     [sort, order] = useState(saved.sort || "Recent"),
     [group, focus] = useState(saved.group || "All sources"),
     [page, turn] = useState(saved.page || 0),
     [other, compare] = useState(saved.other || "");
+  const [bucket, changeBucket] = useState(
+    initialBucket || saved.bucket || "All",
+  );
+  const metadata = useMemo(
+    () => new Map((state.files || []).map((f) => [f.ip, f])),
+    [state.files],
+  );
   const list = React.useRef(null),
     restored = React.useRef(false);
   const byIP = useMemo(
@@ -779,6 +847,8 @@ export function Centre({
         stage,
         n,
         high,
+        meta: metadata.get(ip),
+        conflict: p.disputed || conflicts.has(ip),
         known: devices.has(ip),
         risk: (high ? 1000 : 0) + (p.disputed ? 200 : 0) + (e.score || 0),
         at: e.time || 0,
@@ -792,15 +862,26 @@ export function Centre({
           org,
           p.label,
           ...n.tags,
+          ...(metadata.get(ip)?.tags || []),
         ]
           .join(" ")
           .toLowerCase(),
       };
     });
-  }, [choices, state.profiles, state.registry, state.all, byIP, sources]);
+  }, [
+    choices,
+    state.profiles,
+    state.registry,
+    state.all,
+    byIP,
+    sources,
+    metadata,
+    conflicts,
+  ]);
   const filtered = useMemo(
     () =>
       data
+        .filter((r) => inBucket(r, bucket, state.now))
         .filter(
           ({ ip: a, high, n, known, p, text }) =>
             (!feedFilter || state.threats?.[a]?.[feedFilter]?.length) &&
@@ -813,17 +894,21 @@ export function Centre({
               (group === "Known devices" && known)) &&
             text.includes(search.trim().toLowerCase()),
         )
-        .sort((a, b) =>
-          sort === "Highest risk"
-            ? b.risk - a.risk
-            : sort === "Country"
-              ? (a.cc || "ZZ").localeCompare(b.cc || "ZZ")
-              : sort === "Newest"
-                ? b.at - a.at
-                : 0,
+        .sort(
+          (a, b) =>
+            Number(!!b.meta?.pinned) - Number(!!a.meta?.pinned) ||
+            (sort === "Highest risk"
+              ? b.risk - a.risk
+              : sort === "Country"
+                ? (a.cc || "ZZ").localeCompare(b.cc || "ZZ")
+                : sort === "Newest"
+                  ? b.at - a.at
+                  : 0),
         ),
     [
       data,
+      bucket,
+      state.now,
       state.threats,
       feedFilter,
       onlyConflicts,
@@ -866,6 +951,7 @@ export function Centre({
         sort,
         group,
         page: at,
+        bucket,
         other,
         onlyVPN,
         onlyConflicts,
@@ -896,6 +982,7 @@ export function Centre({
     onlyConflicts,
     feedFilter,
     masked,
+    bucket,
   ]);
   if (masked)
     return (
@@ -915,6 +1002,20 @@ export function Centre({
       <div className="stack2">
         <section className="card opsCard stack2">
           <h2>Case files</h2>
+          <Inbox
+            {...{ data, filtered, bucket, action }}
+            now={state.now}
+            setBucket={(b) => {
+              changeBucket(b);
+              turn(0);
+              select("");
+              focus("All sources");
+              set("");
+              setFeedFilter("");
+              filterConflicts(false);
+              toggleVPN(false);
+            }}
+          />
           <div className="workProgress">
             <progress value={reviewed} max={choices.length || 1} />
             <small>
@@ -995,7 +1096,7 @@ export function Centre({
           <div ref={list} className="caseList">
             {filtered
               .slice(at * 25, at * 25 + 25)
-              .map(({ ip: a, p, cc, high }) => (
+              .map(({ ip: a, p, cc, high, meta }) => (
                 <button
                   className="row2"
                   key={a}
@@ -1016,6 +1117,18 @@ export function Centre({
                     record={conflicts.get(a) || sources.get(a) || { ip: a }}
                   />
                   <small>{byIP.get(a) || "Unfiled"}</small>
+                  {meta && (
+                    <small>
+                      {[
+                        meta.pinned && "Pinned",
+                        ...(meta.tags || []),
+                        meta.due &&
+                          "Due " + new Date(meta.due).toLocaleDateString(),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </small>
+                  )}
                   {state.profiles?.[a]?.rows?.length > 0 && (
                     <small
                       className="evTag"
@@ -1090,7 +1203,11 @@ export function Centre({
               {...{ other, choose: compare }}
             />
           </section>
-          <Dossier key={ip} {...{ ip, state, action, api, go, select }} />
+          <Dossier
+            drafts={drafts}
+            key={ip}
+            {...{ ip, state, action, api, go, select }}
+          />
         </div>
       ) : (
         <p>

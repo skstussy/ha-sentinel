@@ -14,6 +14,7 @@ export const quotaCaps = {
   X4BNet: { minute: 2, day: 4, week: 28, month: 124 },
   ProxyCheck: { minute: 10, day: 1000, week: 7000, month: 31000 },
   "ipapi.is": { minute: 10, day: 1000, week: 7000, month: 31000 },
+  CollecTor: { minute: 1, day: 3, week: 9, month: 18 },
   ExoneraTor: { minute: 1, day: 24, week: 168, month: 744 },
   Tor: { minute: 1, day: 24, week: 168, month: 744 },
   RDAP: { minute: 5, day: 500, week: 3500, month: 15500 },
@@ -45,7 +46,9 @@ export const providerNames = [
   "Reverse DNS",
 ];
 
-export const historicalTestDay = "2024-01-01";
+// Public relay and date displayed on Tor Metrics' ExoneraTor form.
+export const historicalTestIP = "86.59.21.38",
+  historicalTestDay = "2010-01-01";
 export function utcDay(time) {
   return Number.isSafeInteger(time) && time > 0 && time < 8640000000000000
     ? new Date(time).toISOString().slice(0, 10)

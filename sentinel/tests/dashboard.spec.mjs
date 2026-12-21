@@ -1528,3 +1528,54 @@ test("guided setup, paged case comparison, evidence mode, saved selection and re
   await p.getByTitle("Screenshot privacy").click();
   await expect(p.getByText("Highlight shared ASN")).toHaveCount(0);
 });
+
+test("historical Tor archive compares locally and requires explicit confirmation before any download", async ({
+  page: p,
+}) => {
+  let requests = 0,
+    downloads = 0;
+  const checked = Date.now();
+  await p.route("**/api/collector", async (route) => {
+    const body = route.request().postDataJSON();
+    requests++;
+    expect(body.date).toBe("2025-01-01");
+    if (body.download) {
+      expect(body.confirmed).toBe(true);
+      downloads++;
+    }
+    await route.fulfill({
+      json: {
+        date: body.date,
+        checked: downloads ? checked : 0,
+        match: downloads ? true : null,
+        snapshots: downloads ? 30 : 0,
+        next: downloads ? checked + 86400000 : 0,
+      },
+    });
+  });
+  await loadReviews(
+    p,
+    1,
+    (items) => {
+      items[0].ip = "8.8.8.8";
+    },
+    { collector: { phase: "Idle", archives: [] } },
+  );
+  await p.getByTitle("Investigation Centre", { exact: true }).click();
+  await p.getByText(/Historical Tor exit archive · local comparison/).click();
+  const download = p.getByRole("button", { name: "Download 2025-01 index" });
+  await expect(download).toBeEnabled();
+  expect(requests).toBe(1);
+  expect(downloads).toBe(0);
+  p.once("dialog", (d) => d.dismiss());
+  await download.click();
+  expect(downloads).toBe(0);
+  p.once("dialog", (d) => d.accept());
+  await download.click();
+  await expect(p.locator(".revArchive")).toContainText(
+    "Observed exit on this UTC day",
+  );
+  await expect(download).toBeDisabled();
+  expect(downloads).toBe(1);
+  await expect(p.locator(".revMatrix")).toContainText("At ban");
+});

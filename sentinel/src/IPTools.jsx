@@ -87,7 +87,9 @@ function TorHistory({ state, r, busy, enqueue }) {
           )}
           <small>
             See the investigation queue for progress and the reputation timeline
-            for saved results.
+            for saved results. For a local comparison open Investigation Centre
+            → Historical Tor exit archive. Only a selected month is sent when
+            downloading an archive.
           </small>
         </>
       )}

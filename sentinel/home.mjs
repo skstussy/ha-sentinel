@@ -4,7 +4,13 @@ import { assessment, ipTools } from "./iptools.mjs";
 import { worse } from "./centre.mjs";
 import { quiet, due, snapshot } from "./operations.mjs";
 import { addressKind, parseLog } from "./security.mjs";
-import { providerTestIP, historicalTestDay } from "./shared.mjs";
+import { randomUUID } from "node:crypto";
+import { collector } from "./collector.mjs";
+import {
+  providerTestIP,
+  historicalTestIP,
+  historicalTestDay,
+} from "./shared.mjs";
 import { requestBudget } from "./limits.mjs";
 import { geoDatabases } from "./geo.mjs";
 import { intelligence } from "./intel.mjs";
@@ -32,6 +38,8 @@ export async function connect(store, health, env, opts) {
     store,
   );
   const reviews = banReviews(store, intel, budget);
+  const archives = collector(store, reviews, budget);
+  let marker, probeTimer;
   const feeds = threatFeeds(store.db, () => store.config);
   const refreshFeeds = (manual = false) =>
     feeds.tick(manual).catch(() => {
@@ -296,6 +304,13 @@ export async function connect(store, health, env, opts) {
           m.id === 1 &&
           m.event?.event_type === "system_log_event"
         ) {
+          if (marker && [m.event.data?.message].flat().includes(marker)) {
+            health.logCheck = "Verified";
+            health.logVerified = Date.now();
+            marker = null;
+            clearTimeout(probeTimer);
+            return;
+          }
           const input = parseLog(m.event.data);
           if (input) {
             receive(input);
@@ -351,6 +366,7 @@ export async function connect(store, health, env, opts) {
       route(batch + " grouped security alerts · Review activity in Sentinel.");
       batch = 0;
     }
+    archives.purge();
     monitor.tick().catch(() => {
       if (!stopped) health["Scheduled reviews"] = "Review interrupted";
     });
@@ -438,6 +454,36 @@ export async function connect(store, health, env, opts) {
   const interval = setInterval(sync, 45000);
   return {
     receive,
+    providerHistory: budget.history,
+    archives,
+    async verifyLogs() {
+      if (
+        !health.connected ||
+        marker ||
+        !due(store, "log-test", 60000, Date.now())
+      )
+        return false;
+      const message = "HA Sentinel forwarding check " + randomUUID();
+      marker = message;
+      health.logCheck = "Waiting for forwarded marker";
+      probeTimer = setTimeout(() => {
+        marker = null;
+        health.logCheck =
+          "No marker received · check system_log.fire_event and log filtering";
+      }, 15000);
+      probeTimer.unref();
+      const ok = await post("services/system_log/write", {
+        logger: "ha_sentinel.diagnostic",
+        level: "warning",
+        message,
+      });
+      if (!ok && marker === message) {
+        marker = null;
+        clearTimeout(probeTimer);
+        health.logCheck = "Could not write diagnostic warning";
+      }
+      return true;
+    },
     feeds,
     monitor,
     refreshFeeds,
@@ -483,14 +529,21 @@ export async function connect(store, health, env, opts) {
       );
       const results = await intel.preview(
         [providerTestIP],
-        providers,
-        historicalTestDay,
+        providers.filter((p) => p !== "ExoneraTor"),
       );
+      if (providers.includes("ExoneraTor"))
+        results.push(
+          ...(await intel.preview(
+            [historicalTestIP],
+            ["ExoneraTor"],
+            historicalTestDay,
+          )),
+        );
       if (health["Database updates"] === "Daily checks enabled") {
         const gate = budget.usage().MaxMind;
         results.push({
           name: "MaxMind",
-          requests: gate.disabled ? 0 : 2,
+          requests: gate.disabled || gate.until ? 0 : 2,
           hits: 0,
           paused: gate.disabled,
           until: gate.until,
@@ -505,13 +558,19 @@ export async function connect(store, health, env, opts) {
       else if (provider === "GeoLite2") status = geo.testFiles(providerTestIP);
       else {
         const result = await intel(
-          providerTestIP,
+          provider === "ExoneraTor" ? historicalTestIP : providerTestIP,
           [provider],
           false,
           false,
           provider === "ExoneraTor" ? historicalTestDay : undefined,
         );
         status = result.diagnostics[provider];
+        if (
+          provider === "ExoneraTor" &&
+          ["Checked", "Cached"].includes(status) &&
+          result.observations?.ExoneraTor?.historicalRelay !== true
+        )
+          status = "Unexpected historical result";
       }
       return {
         status,
@@ -564,6 +623,8 @@ export async function connect(store, health, env, opts) {
       stopped = true;
       store.observeVerdicts(null);
       tools.stop();
+      clearTimeout(probeTimer);
+      archives.stop();
       monitor.stop();
       feeds.stop();
       reviews.cancel();

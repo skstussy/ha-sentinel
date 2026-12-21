@@ -1,5 +1,5 @@
 name: HA Sentinel
-version: "2.0.7"
+version: "2.0.8"
 slug: ha_sentinel
 description: Local authentication monitoring, incident investigation and optional proxy protection.
 arch:

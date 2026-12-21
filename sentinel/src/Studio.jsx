@@ -462,6 +462,7 @@ function CacheSummary({ health, usage }) {
     </div>
   );
 }
+import { Maintenance } from "./Revision.jsx";
 import { ActivityPanel, ProviderStats } from "./Workbench";
 export function Health({ state, action, masked, go }) {
   const { health: h, config: c, now, usage } = state;
@@ -509,6 +510,7 @@ export function Health({ state, action, masked, go }) {
           </span>
         ))}
       </div>
+      <Maintenance {...{ state, action }} />
       <ActivityPanel {...{ state, action, masked, go }} />
       <Schedule state={state} />
       <FeedDashboard state={state} action={action} />
@@ -551,7 +553,8 @@ export function Health({ state, action, masked, go }) {
                 optimum="0"
               />
               <b>{p}</b> ·{" "}
-              {u.disabled || (p !== "MaxMind" && !c.providers.includes(p))
+              {u.disabled ||
+              (p !== "MaxMind" && p !== "CollecTor" && !c.providers.includes(p))
                 ? "Disabled"
                 : u.until
                   ? "Waiting until " + new Date(u.until).toLocaleString()
@@ -564,12 +567,13 @@ export function Health({ state, action, masked, go }) {
             </span>
             <span>
               {p !== "MaxMind" &&
+                p !== "CollecTor" &&
                 (total
                   ? Math.round((hits / total) * 100) + "% cached"
                   : "No successful checks")}
               <small>
                 {u.requests || 0} outbound
-                {p !== "MaxMind" && (
+                {p !== "MaxMind" && p !== "CollecTor" && (
                   <>
                     {" "}
                     · {hits} cached · {success} fresh · {h[p + " waits"] || 0}{" "}

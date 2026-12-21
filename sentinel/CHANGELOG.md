@@ -1,3 +1,13 @@
+# 2.0.8
+
+- ExoneraTor tests a public relay example with a 12-second timeout. Database errors, incomplete answers and timeouts stay unknown. Optional Tor CollecTor monthly archives enable local exit comparisons without sending the investigated address.
+- Providers shows seven days of outcomes, cache reuse, quotas, response times and recovery guidance. Repeated service failures pause requests across restarts. Scheduled reviews show recent outcomes and overlapping VPN disputes.
+- Organize cases with pins, tags, reminders and bulk selection. Compare historical and recent evidence, review possible device connections and keep draft text when moving between cases in the same tab.
+- Explore severity, recent changes and possible campaigns in Command Center. Historical replay adds activity heat, globe tours and direct case links. Home Assistant remains the default theme, with Midnight Sentinel selectable and reduced motion supported.
+- System Health adds a forwarding diagnostic without a failed login, storage details and confirmed retention maintenance. Recent app and companion version mismatches appear across the dashboard.
+
+Back up first. Update the monitoring app under Settings → Apps and the companion separately in HACS. Restart Home Assistant for the companion and confirm both versions in System Health. No new credentials are required. Archive downloads require confirmation.
+
 # 2.0.7
 
 - Follow a Basic or Advanced setup guide, search contextual help and open plain-language explanations. The dashboard adds responsive case cards, progress indicators and motion that respects reduced motion and low-resource settings.

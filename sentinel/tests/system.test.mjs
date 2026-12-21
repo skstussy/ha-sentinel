@@ -300,11 +300,10 @@ test("provider tests are authenticated, isolated and share real quota and cache 
           vpn: { service: "Test tunnel" },
         });
       case "metrics.torproject.org":
-        assert.equal(url.searchParams.get("timestamp"), "2024-01-01");
+        assert.equal(url.searchParams.get("timestamp"), "2010-01-01");
+        assert.equal(url.searchParams.get("ip"), "86.59.21.38");
         return new Response(
-          "Result is negative We did not find IP address " +
-            providerTestIP +
-            " on or within a day of 2024-01-01.",
+          "Result is positive We found one or more Tor relays on IP address 86.59.21.38 on or within a day of 2010-01-01.",
         );
       case "check.torproject.org":
         return new Response("1.1.1.1");
@@ -450,6 +449,19 @@ test("HA WebSocket handshake, reconnect, warnings, native bans, six sensors and 
     req.on("end", () => {
       requests.push(req.url);
       payloads.push(JSON.parse(body));
+      if (req.url === "/api/services/system_log/write") {
+        for (const peer of socket.clients)
+          peer.send(
+            JSON.stringify({
+              id: 1,
+              type: "event",
+              event: {
+                event_type: "system_log_event",
+                data: { message: [JSON.parse(body).message] },
+              },
+            }),
+          );
+      }
       res.end("{}");
     });
   });
@@ -467,7 +479,7 @@ test("HA WebSocket handshake, reconnect, warnings, native bans, six sensors and 
         send({
           id: m.id,
           type: "event",
-          event: { event_type: m.event_type, data: { version: "2.0.7" } },
+          event: { event_type: m.event_type, data: { version: "2.0.8" } },
         });
       }
       if (m.event_type === "system_log_event") {
@@ -513,8 +525,10 @@ test("HA WebSocket handshake, reconnect, warnings, native bans, six sensors and 
     const response = await listenForTest();
     const updated = await response.json();
     assert.equal(updated.policy[0].status, "native");
-    assert.equal(updated.health.companionVersion, "2.0.7");
+    assert.equal(updated.health.companionVersion, "2.0.8");
     assert.ok(updated.health.companionSeen > 0);
+    assert.equal(updated.health.logCheck, "Verified");
+    assert.equal(backend.store.source(source).length, 2);
     for (const peer of socket.clients) peer.close();
     for (let i = 0; i < 180 && backend.store.source(source).length < 4; i++)
       await sleep(100);
@@ -536,6 +550,20 @@ test("HA WebSocket handshake, reconnect, warnings, native bans, six sensors and 
       body: JSON.stringify({ password: "fake-only-for-tests" }),
     });
     const cookieForTest = response.headers.get("set-cookie").split(";")[0];
+    const check = (confirmed) =>
+      fetch(url + "/api/action", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-sentinel": "1",
+          cookie: cookieForTest,
+        },
+        body: JSON.stringify({ action: "verify-logs", confirmed }),
+      });
+    assert.equal((await check(false)).status, 400);
+    assert.equal((await check(true)).status, 200);
+    assert.equal((await check(true)).status, 400);
+    await sleep(60);
     return fetch(url + "/api/state", { headers: { cookie: cookieForTest } });
   }
 });

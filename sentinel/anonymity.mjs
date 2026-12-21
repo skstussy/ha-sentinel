@@ -150,6 +150,9 @@ export async function exonerator(address, date, request) {
     .replace(/<[^>]*>/g, " ")
     .replace(/&nbsp;/gi, " ")
     .replace(/\s+/g, " ");
+  if (/Server problem|database appears to be empty/i.test(text))
+    throw Error("Historical database error");
+  if (/Result is inconclusive/i.test(text)) throw Error("Inconclusive history");
   const m = text.match(
     /Result is (negative|positive) (We did not find|We found one or more Tor relays on) IP address \[?([a-fA-F0-9:.]+)\]? on or within a day of (\d{4}-\d\d-\d\d)/,
   );

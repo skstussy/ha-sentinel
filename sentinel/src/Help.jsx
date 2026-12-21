@@ -94,6 +94,10 @@ const topics = {
     "Select a branch to see which addresses share it. Select a connected address to open its case.",
     [
       [
+        "Possible campaigns and activity heat",
+        "Two or more sources shared a network and a method, client or current list within an hour. Shared infrastructure can group unrelated users. Replay halos show volume and brighten for the most recent hour.",
+      ],
+      [
         "ASN and IP prefix",
         "An autonomous system number identifies a routed network. A prefix groups nearby addresses, using /24 for IPv4 or /48 for IPv6. An ISP or cloud network can serve many unrelated customers.",
       ],
@@ -166,6 +170,14 @@ const topics = {
         "Cached means a saved result was reused. Fresh means a new result was obtained. Outbound counts requests to a provider. One shared file can serve many checks. Unchanged means a downloaded file was revalidated without new contents.",
       ],
       [
+        "Provider backoff and health",
+        "Three consecutive failed lookups start a 15-minute pause. Repeated failures extend it. Longer provider cooldowns win. An empty bar means no network checks in that period. A cached answer does not prove the service is reachable.",
+      ],
+      [
+        "Historical Tor evidence",
+        "ExoneraTor sends an address and date for a relay search within one day either side. The optional CollecTor download sends only the month and checks observed exits locally for that UTC day. A missing record cannot exclude Tor.",
+      ],
+      [
         "Cache share and remaining quota",
         "Cache share counts successful lookups since startup. Quotas use rolling time windows and survive restarts. Other apps using the same key can reduce your remaining allowance.",
       ],
@@ -210,6 +222,7 @@ const start = {
   "IP Tools": "vpn",
   "IP Intelligence": "network",
   "System Health": "feeds",
+  Providers: "feeds",
   Settings: "schedule",
   Notifications: "schedule",
 };

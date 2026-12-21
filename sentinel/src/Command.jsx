@@ -1,3 +1,4 @@
+import { Pulse } from "./Revision.jsx";
 import { Changes, Spark } from "./Evidence";
 import React, { useMemo, useState, useEffect, useRef } from "react";
 import {
@@ -548,6 +549,7 @@ export function Command({
       )}
       <div className={warning ? "pulseRisk" : ""}>{metrics}</div>
 
+      {!masked && !wall && <Pulse state={state} go={go} rows={bans} />}
       {!masked && !wall && <Changes state={state} go={go} />}
       {!wall && country && (
         <button className="btn" onClick={() => changeCountry("")}>

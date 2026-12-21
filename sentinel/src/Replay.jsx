@@ -27,7 +27,17 @@ const stamp = (ms) =>
     dateStyle: "medium",
     timeStyle: "medium",
   });
-export function Replay({ all, bans, mapProps, demo, cases, profiles }) {
+import { campaigns } from "./revision.mjs";
+export function Replay({
+  state,
+  initialCampaign,
+  all,
+  bans,
+  mapProps,
+  demo,
+  cases,
+  profiles,
+}) {
   // A live poll must not move the selected historical frame or add records mid-play.
   const [{ rows: saved, undated }] = useState(() =>
     replayHistory(all, bans?.items),
@@ -47,7 +57,20 @@ export function Replay({ all, bans, mapProps, demo, cases, profiles }) {
       }),
     [snapshot, saved],
   );
-  const rows = current ? enriched : saved;
+  const [groups] = useState(() => campaigns(saved, state.threats));
+  const [group, pick] = useState(initialCampaign || null),
+    [heat, glow] = useState(false),
+    [tour, travel] = useState(false);
+  const masked = mapProps.p.mask || mapProps.p.privacy;
+  const rows = useMemo(() => {
+    const base = current ? enriched : saved;
+    if (!group || masked) return base;
+    const ips = new Set(group.ips);
+    return base.filter(
+      (e) => ips.has(e.ip) && e.time >= group.first && e.time <= group.last,
+    );
+  }, [current, group, masked, saved, enriched]);
+
   const countries = useMemo(() => {
     const counts = new Map();
     for (const e of rows)
@@ -61,7 +84,6 @@ export function Replay({ all, bans, mapProps, demo, cases, profiles }) {
   const [playing, play] = useState(false);
   const [index, seek] = useState(0);
   const [speed, rate] = useState(mapProps.p.speed || 1);
-  const masked = mapProps.p.mask || mapProps.p.privacy;
   const [filters, setFilters] = useState({}),
     [cinema, screen] = useState(false);
   const box = React.useRef(null);
@@ -89,6 +111,7 @@ export function Replay({ all, bans, mapProps, demo, cases, profiles }) {
     };
   }, [cinema]);
   function restore(s) {
+    pick(null);
     const subset = selectedRows(
       s.current ? enriched : saved,
       s.source,
@@ -171,7 +194,11 @@ export function Replay({ all, bans, mapProps, demo, cases, profiles }) {
             className="btn"
             onClick={() => {
               jump(0);
-              dates([first, last]);
+              pick(null);
+              dates([
+                localDay(saved[0]?.time ?? Date.now()),
+                localDay(saved.at(-1)?.time ?? Date.now()),
+              ]);
               filter("all");
               view(false);
               light(false);
@@ -264,26 +291,94 @@ export function Replay({ all, bans, mapProps, demo, cases, profiles }) {
                 </div>
               </>
             )}
-            <Explorer
-              current={current}
-              {...{
-                rows,
-                items,
-                records,
-                filters,
-                setFilters,
-                source,
-                a,
-                b,
-                index,
-                speed,
-                restore,
-                jump,
-                dates,
-                masked,
-                demo,
-              }}
-            />
+            <div className="workChips revPlayback">
+              <button aria-pressed={heat} onClick={() => glow(!heat)}>
+                Activity heat
+              </button>
+              <button
+                disabled={!total}
+                aria-pressed={tour}
+                onClick={() => {
+                  travel(!tour);
+                  if (!tour) {
+                    seek(0);
+                    play(true);
+                    glow(true);
+                    light(true);
+                  } else play(false);
+                }}
+              >
+                {tour ? "Leave globe tour" : "Globe tour"}
+              </button>
+              {heat && (
+                <small>
+                  Size shows volume. Brighter halos mark the last hour of
+                  replay.
+                </small>
+              )}
+              {!masked && !!(groups.length || group) && (
+                <select
+                  aria-label="Possible campaign"
+                  value={group ? String(groups.indexOf(group)) : ""}
+                  onChange={(e) => {
+                    const v = e.target.value,
+                      g = v === "" ? null : groups[Number(v)];
+                    pick(g);
+                    setFilters({});
+                    filter("all");
+                    jump(0);
+                    dates([
+                      localDay(g?.first || saved[0]?.time || Date.now()),
+                      localDay(g?.last || saved.at(-1)?.time || Date.now()),
+                    ]);
+                  }}
+                >
+                  <option value="">All activity</option>
+                  {group && !groups.includes(group) && (
+                    <option value="-1" disabled>
+                      Selected group · {group.ips.length} IPs
+                    </option>
+                  )}
+                  {groups.map((g, i) => (
+                    <option key={i} value={i}>
+                      Possible group · {g.ips.length} IPs · {stamp(g.first)}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {!masked && selected && (
+                <button
+                  onClick={() => {
+                    jump(index);
+                    mapProps.go(13, { sourceIp: selected.ip });
+                  }}
+                >
+                  Review this source
+                </button>
+              )}
+            </div>
+            {!group && (
+              <Explorer
+                current={current}
+                {...{
+                  rows,
+                  items,
+                  records,
+                  filters,
+                  setFilters,
+                  source,
+                  a,
+                  b,
+                  index,
+                  speed,
+                  restore,
+                  jump,
+                  dates,
+                  masked,
+                  demo,
+                }}
+              />
+            )}
           </>
         )}
         {Object.values(filters).some(Boolean) && (
@@ -411,10 +506,12 @@ export function Replay({ all, bans, mapProps, demo, cases, profiles }) {
           {...mapProps}
           full
           replay
+          heatTime={heat ? selected.time : 0}
           focusASN={highlight && !masked ? selected.asn : null}
           timeline={[source, a, b, JSON.stringify(filters), index].join("/")}
           p={{
             ...mapProps.p,
+            ...(tour && { map: "Globe" }),
             privacy: masked,
             mask: masked,
             speed: speed || 8,

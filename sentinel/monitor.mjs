@@ -224,9 +224,14 @@ export function monitoring(
         const retry =
           job &&
           job.attempt >= observed &&
-          ["Interrupted", "Rate limited", "Timed out", "Unavailable"].includes(
-            job.status,
-          );
+          [
+            "Interrupted",
+            "Rate limited",
+            "Timed out",
+            "Unavailable",
+            "Connection error",
+            "Upstream error",
+          ].includes(job.status);
         // A missed deadline stays due even when the supporting evidence ages out.
         let due = baseline
           ? baseline + (retry ? hour : interval)
@@ -282,6 +287,24 @@ export function monitoring(
     const targetTiers = new Map(queue.map((j) => [j.ip, j.tier]));
     const schedule = {
       enabled,
+      disagreements: [...targetTiers.keys()].filter(
+        (a) => profiles[a]?.disputed,
+      ).length,
+      recent: queue
+        .filter((j) => j.attempt > now - day)
+        .reduce(
+          (acc, j) => {
+            acc[
+              j.status === "Cached"
+                ? "cached"
+                : j.status === "Checked"
+                  ? "fresh"
+                  : "other"
+            ]++;
+            return acc;
+          },
+          { cached: 0, fresh: 0, other: 0 },
+        ),
       addresses: targetTiers.size,
       counts: Object.fromEntries(
         Object.keys(order).map((t) => [

@@ -10,8 +10,56 @@ export function requestBudget(
   db.exec(`
    CREATE TABLE IF NOT EXISTS provider_calls(service TEXT NOT NULL, at INTEGER NOT NULL);
    CREATE INDEX IF NOT EXISTS by_service_time ON provider_calls(service,at);
+   CREATE TABLE IF NOT EXISTS provider_outcomes(service TEXT,hour INTEGER,ok INTEGER,failed INTEGER,PRIMARY KEY(service,hour));
+   CREATE TABLE IF NOT EXISTS provider_status(service TEXT PRIMARY KEY,consecutive INTEGER,lastError TEXT,errorAt INTEGER,lastGood INTEGER,backoff INTEGER);
    CREATE TABLE IF NOT EXISTS provider_wait(service TEXT PRIMARY KEY,until INTEGER NOT NULL);
  `);
+  const getStatus = db.prepare("SELECT * FROM provider_status WHERE service=?");
+  const hist = db.prepare(
+    "SELECT hour,ok,failed FROM provider_outcomes WHERE service=? AND hour>=? ORDER BY hour",
+  );
+  const upsert = db.prepare(
+    "INSERT INTO provider_outcomes VALUES(?,?,?,?) ON CONFLICT(service,hour) DO UPDATE SET ok=ok+excluded.ok,failed=failed+excluded.failed",
+  );
+  const setStatus = db.prepare(
+    "INSERT OR REPLACE INTO provider_status VALUES(?,?,?,?,?,?)",
+  );
+  const trimHist = db.prepare("DELETE FROM provider_outcomes WHERE hour<?");
+  // Only fixed, sanitized categories. Never store request URLs, response bodies or addresses.
+  function outcome(name, status) {
+    if (!db.isOpen || !Object.hasOwn(quotaDefaults, name)) return;
+    const now = clock(),
+      ok = status === "Checked",
+      old = getStatus.get(name);
+    const reason = [
+      "Timed out",
+      "Unavailable",
+      "Access denied",
+      "Historical database error",
+      "Unverified historical response",
+      "Inconclusive history",
+      "Connection error",
+      "Invalid archive",
+      "Upstream error",
+    ].includes(status)
+      ? status
+      : "Unavailable";
+    const failures = ok ? 0 : Math.min(8, (old?.consecutive || 0) + 1);
+    const backoff =
+      failures < 3
+        ? 0
+        : now + Math.min(6 * 3600000, 900000 * 2 ** (failures - 3));
+    upsert.run(name, Math.floor(now / 3600000), Number(ok), Number(!ok));
+    setStatus.run(
+      name,
+      failures,
+      ok ? old?.lastError || "" : reason,
+      ok ? old?.errorAt || 0 : now,
+      ok ? now : old?.lastGood || 0,
+      backoff,
+    );
+    if (backoff) wait.run(name, backoff);
+  }
   const record = db.prepare(
     "INSERT INTO provider_calls(service,at) VALUES(?,?)",
   );
@@ -57,6 +105,7 @@ export function requestBudget(
     const now = clock();
     if (now - lastCleanup >= 3600000) {
       remove.run(now - quotaWindows.month);
+      trimHist.run(Math.floor(now / 3600000) - 167);
       lastCleanup = now;
     }
     const gate = state(service, now, false);
@@ -101,6 +150,19 @@ export function requestBudget(
     },
     take,
     observe,
+    outcome,
+    history() {
+      const now = clock();
+      return Object.fromEntries(
+        Object.keys(quotaDefaults).map((p) => [
+          p,
+          {
+            ...getStatus.get(p),
+            hours: hist.all(p, Math.floor(now / 3600000) - 167),
+          },
+        ]),
+      );
+    },
     usage() {
       const now = clock();
       return Object.fromEntries(

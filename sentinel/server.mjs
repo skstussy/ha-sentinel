@@ -231,6 +231,7 @@ export async function makeApp(env = process.env, args = process.argv) {
         revisions.get().n,
         health,
         live?.reviews.progress(),
+        live?.archives.state().phase,
         Math.floor(Date.now() / 60000),
       ]),
     ).toString("hex");
@@ -243,6 +244,8 @@ export async function makeApp(env = process.env, args = process.argv) {
       ...feedData,
       ...live?.monitor.dashboard(state, bans, feedData),
       usage: live?.usage(),
+      providerHistory: live?.providerHistory(),
+      collector: live?.archives.state(),
       bans,
       rev,
     });
@@ -292,7 +295,38 @@ export async function makeApp(env = process.env, args = process.argv) {
     }
     res.end();
   });
+  app.post("/api/collector", (req, res) => {
+    if (!live) return res.status(400).json({ error: "Live mode required." });
+    const { ip: address, date, download } = req.body || {};
+    if (typeof address !== "string" || address.length > 64)
+      return res.status(400).json({ error: "Invalid address" });
+    const data =
+      download === true && req.body.confirmed === true
+        ? live.archives.start(address, date)
+        : live.archives.info(address, date);
+    if (
+      data.phase === "Downloading" &&
+      download === true &&
+      req.body.confirmed === true
+    )
+      store.audit(
+        req.actor,
+        "Requested Tor archive",
+        data.month || date.slice(0, 7),
+      );
+    res.status(data.error ? 400 : 200).json(data);
+  });
   app.post("/api/action", async (req, res) => {
+    if (req.body?.action === "verify-logs") {
+      if (!live || req.body.confirmed !== true || !(await live.verifyLogs()))
+        return res
+          .status(400)
+          .json({
+            error: "Connect the stream and allow one minute between tests.",
+          });
+      store.audit(req.actor, "Requested forwarding check");
+      return res.json({ ok: true });
+    }
     if (["import-bans", "cancel-import"].includes(req.body?.action)) {
       if (!live) return res.status(400).json({ error: "Live mode required." });
       if (req.body.action === "cancel-import") live.reviews.cancel();
@@ -355,12 +389,10 @@ export async function makeApp(env = process.env, args = process.argv) {
       } else {
         const count = live.monitor.request();
         if (!count)
-          return res
-            .status(400)
-            .json({
-              error:
-                "No eligible scheduled checks. Check the schedule, providers and current bans.",
-            });
+          return res.status(400).json({
+            error:
+              "No eligible scheduled checks. Check the schedule, providers and current bans.",
+          });
         void live.monitor.tick().catch(() => {
           health["Scheduled reviews"] = "Review interrupted";
         });

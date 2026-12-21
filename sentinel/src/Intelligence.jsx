@@ -20,11 +20,12 @@ const testHints = {
   X4BNet:
     "Local VPN ranges · IPv4 and IPv6 lists refresh on demand after 24 hours",
   ExoneraTor:
-    "Manual IP Tools only · Tor relay history ±1 day · test date 2024-01-01 UTC",
+    "Manual IP Tools only · Tor relay history ±1 day · public relay example 86.59.21.38 on 2010-01-01 UTC",
   Tor: "Exit list · 1-hour cache",
   RDAP: "Registry lookup · up to 2 requests · shared cache",
 };
 
+import { advice } from "./revision.mjs";
 export function ProviderRow({
   name,
   enabled,
@@ -119,8 +120,7 @@ export function ProviderRow({
                 {result.status === "Checked" &&
                   " · Test again to verify the cache"}
                 {result.status === "Cached" && " · No new request"}
-                {result.status === "Access denied" &&
-                  " · Check credentials and plan access"}
+                {advice[result.status] && " · " + advice[result.status]}
               </>
             )}
       </div>

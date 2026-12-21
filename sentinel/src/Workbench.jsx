@@ -10,7 +10,11 @@ import {
   Pause,
   ArrowUpRight,
 } from "lucide-react";
-import { providerTestIP } from "../shared.mjs";
+import {
+  historicalTestIP,
+  historicalTestDay,
+  providerTestIP,
+} from "../shared.mjs";
 import { networkContext, decisionClues } from "./insights.mjs";
 
 const date = (t) => (t ? new Date(t).toLocaleString() : "Unknown");
@@ -176,9 +180,10 @@ export function ProviderTests({ action, disabled }) {
         <>
           <Estimate items={rows} />
           <small>
-            Uses the public test address {providerTestIP} and a fixed example
-            date. No case data is sent. MaxMind uses a download access check.
-            Tests create no login events.
+            Uses the public test address {providerTestIP} and Tor’s public relay
+            example {historicalTestIP} on {historicalTestDay} UTC for
+            ExoneraTor. No case data is sent. MaxMind uses a download access
+            check. Tests create no login events.
           </small>
           <div className="opsHead">
             <button
@@ -297,7 +302,11 @@ export function ActivityPanel({ state, action, masked, go }) {
         {["High", "Disputed", "Routine"].map((t) => (
           <span key={t}>
             <small>{t}</small>
-            <b>{s.counts?.[t] ?? 0}</b>
+            <b>
+              {(t === "Disputed" ? s.disagreements : undefined) ??
+                s.counts?.[t] ??
+                0}
+            </b>
           </span>
         ))}
         <span>
@@ -364,6 +373,13 @@ export function ActivityPanel({ state, action, masked, go }) {
             Cancel
           </button>
         </div>
+      )}
+      {s.recent && (
+        <small>
+          Last outcome per scheduled check in 24h · {s.recent.fresh} fresh ·{" "}
+          {s.recent.cached} reused · {s.recent.other} other. Disputes can
+          overlap high priority.
+        </small>
       )}
       {s.lastSuccess > 0 && (
         <small>

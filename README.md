@@ -23,9 +23,15 @@ All screenshots use isolated simulated data. [Mobile](docs/mobile.png) · [Inter
 
 ![Midnight Sentinel with a local map and simulated alerts](docs/midnight.png)
 
-## Upgrading to 2.0.7
+## Upgrading to 2.0.8
 
-Back up Sentinel first. In Home Assistant, update **HA Sentinel** under **Settings → Apps** and update the companion separately in HACS. Restart Home Assistant after the HACS change. Open **System Health** in Sentinel to check both versions. Companion snapshots must be enabled for the version check. An older companion or a stale signal displays as unconfirmed.
+Back up Sentinel first. In Home Assistant, update **HA Sentinel** under **Settings → Apps** and update the companion separately in HACS. Restart Home Assistant after the HACS change. Open **System Health** in Sentinel to check both versions. Companion snapshots must be enabled for the version check. Recent version mismatches appear across the dashboard. Stale signals stay unconfirmed.
+
+- **Providers** shows seven days of outcomes, quota usage, cache reuse and recovery guidance. Repeated service failures activate a persistent pause. Existing budgets and settings carry over.
+- **ExoneraTor** uses Tor’s public historical example for testing and allows up to 12 seconds. For an optional [local comparison](sentinel/DOCS.md#historical-tor-archives), open **Investigation Centre → Historical Tor exit archive**. Only the month is sent when downloading. Missing records are inconclusive.
+- **Case files → Organize cases** lets you pin, tag and set reminders in bulk. Compare historical and current observations and check possible device connections. Drafts stay in this tab until reload.
+- **Command Center → Investigation brief** shows severity counts, changes and possible campaigns. Select a group to replay it. The map adds **Activity heat** and **Globe tour**.
+- **System Health → Verify forwarding** tests event delivery without a failed login. After enabling log forwarding, confirm one diagnostic warning and wait up to 15 seconds for the result. Your log automations may respond. System Health also shows database space and retention controls.
 
 - **Overview → Setup guide** offers Basic and Advanced checklists. Open **Help** on any page for searchable explanations. The default Home Assistant theme and optional Midnight Sentinel theme both support reduced motion.
 - **Investigation Centre** adds a local assessment, evidence explanations and a device checklist. Search by IP, country, ASN, operator or status. Sort by risk or compare two cases. Provider disagreement alone never raises the abuse score.
