@@ -79,6 +79,64 @@ export function ipTools(
   feeds,
 ) {
   const jobs = new Map();
+  store.db.exec(
+    "CREATE TABLE IF NOT EXISTS bulk_queue(id TEXT PRIMARY KEY, batch TEXT,ip TEXT,start INTEGER,pending TEXT)",
+  );
+  const checkpoint = store.db.prepare(
+    "REPLACE INTO bulk_queue VALUES (?,?,?,?,?)",
+  );
+  const remove = store.db.prepare("DELETE FROM bulk_queue WHERE id=?");
+  function persist(j) {
+    if (!j.batch || closed) return;
+    const remaining = j.providers.filter(
+      (p) => !Object.hasOwn(j.status, p) || j.waits[p],
+    );
+    if (j.end || !remaining.length) remove.run(j.id);
+    else
+      checkpoint.run(j.id, j.batch, j.ip, j.start, JSON.stringify(remaining));
+  }
+  let resumed = false;
+  function resume() {
+    if (resumed || closed) return;
+    resumed = true;
+    for (const row of store.db
+      .prepare("SELECT * FROM bulk_queue ORDER BY start")
+      .all()) {
+      const { id, ip, batch, start } = row;
+      const providers = JSON.parse(row.pending).filter(
+        (p) =>
+          providerNames.includes(p) &&
+          p !== "ExoneraTor" &&
+          p !== "GeoLite2" &&
+          store.config.providers.includes(p),
+      );
+      if (
+        !intel ||
+        !providers.length ||
+        store.config.osintMode !== "active" ||
+        addressKind(ip) !== "public" ||
+        !retained(ip) ||
+        store.protectedSource(ip) ||
+        store.policy(ip)?.status === "trusted"
+      ) {
+        remove.run(id);
+        continue;
+      }
+      jobs.set(id, {
+        id,
+        batch,
+        start,
+        ip,
+        providers,
+        waits: {},
+        status: {},
+        done: 0,
+        saved: [],
+        phase: "Resuming",
+      });
+    }
+    if (jobs.size) void processQueue();
+  }
   let timer,
     running = false,
     closed = false;
@@ -124,6 +182,7 @@ export function ipTools(
         if (job.batch && !retained(job.ip)) {
           job.phase = "Source no longer retained";
           job.end = Date.now();
+          persist(job);
           store.activity.job(job);
           continue;
         }
@@ -195,6 +254,7 @@ export function ipTools(
           if (closed || job.end) break;
           job.status[provider] = status;
           job.done++;
+          persist(job);
           store.activity.job(job);
         }
         if (!job.end) {
@@ -207,6 +267,7 @@ export function ipTools(
             job.phase = "Waiting for quota";
             job.retryAt = Math.min(...Object.values(job.waits));
           }
+          persist(job);
           store.activity.job(job);
         }
       }
@@ -453,6 +514,7 @@ export function ipTools(
   }
   return {
     list,
+    resume,
     evaluate,
     stop() {
       closed = true;
@@ -476,6 +538,7 @@ export function ipTools(
         for (const job of pending) {
           job.end = Date.now();
           job.phase = "Stopped";
+          persist(job);
           store.activity.job(job);
           job.current = "";
           delete job.retryAt;
@@ -512,6 +575,7 @@ export function ipTools(
         };
       if (parsed.data.preview)
         return { estimate: await intel.preview(addresses, providers) };
+      resume();
       const current = list();
       if (current.some((j) => addresses.includes(j.ip) && !j.end))
         return { error: "Already queued." };
@@ -536,6 +600,7 @@ export function ipTools(
           start: Date.now(),
         };
         jobs.set(job.id, job);
+        persist(job);
         store.activity.job(job);
         ids.push(job.id);
       }

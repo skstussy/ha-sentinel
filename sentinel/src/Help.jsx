@@ -15,6 +15,26 @@ import {
 
 // Help is local and static. Search never sends a query or reads the case under review.
 const topics = {
+  campaigns: [
+    Network,
+    "Campaigns",
+    "Read a campaign",
+    "Groups highlight links across reviewed bans and loaded events.",
+    [
+      [
+        "What links the sources?",
+        "A /24 IPv4 or /48 IPv6 range, a shared network number (ASN), or the same organisation. A network can have many unrelated users. The graph shows group membership. Select a numbered source to inspect it. An exclamation mark indicates a VPN disagreement.",
+      ],
+      [
+        "How should I interpret timing?",
+        "Adjacent records from different sources within ten minutes count as a timing overlap. Bans are separate from login failures. Unknown dates only appear under All loaded. Use Replay group to check the sequence.",
+      ],
+      [
+        "What about private VPNs?",
+        "Two current provider flags plus hosting can suggest an unnamed tunnel. A negative flag leaves a dispute. A shared server, stale evidence or repeated reports cannot establish who connected. Compare with your own session records.",
+      ],
+    ],
+  ],
   response: [
     ShieldCheck,
     "Response",
@@ -203,7 +223,7 @@ const topics = {
       ],
       [
         "Cache share and remaining quota",
-        "Cache share counts successful lookups since startup. Quotas use rolling time windows and survive restarts. Other apps using the same key can reduce your remaining allowance.",
+        "Cache share counts successful lookups across restarts. Quotas use rolling time windows and survive restarts. Other apps using the same key can reduce your remaining allowance.",
       ],
     ],
   ],
@@ -241,6 +261,7 @@ const topics = {
   ],
 };
 const start = {
+  "Campaign Intelligence": "campaigns",
   "Response Centre": "response",
   Reports: "response",
   "Attack Map": "replay",

@@ -424,6 +424,7 @@ export const reviewProviders = [
 ];
 export const reviewDefaults = {
   commercialVPN: false,
+  reviewAdaptive: false,
   reviewAuto: false,
   reviewAlerts: false,
   reviewServices: [],
@@ -450,6 +451,7 @@ export const defaults = {
   osintMode: "passive",
   proxyMinutes: 15,
   cleanMinutes: 60,
+  providerHours: {},
   cacheHours: 24,
   staleHours: 72,
   ipinfoPlus: false,
@@ -558,6 +560,16 @@ export function vpnProfile(
       from: o.detectedFrom,
       until: o.detectedUntil,
       services: o.operatorServices,
+      confidence: o.detectionConfidence ?? o.vpnConfidence,
+      devices: o.deviceEstimate,
+      subnet: o.subnetEstimate,
+      logins: o.loginReports,
+      registrations: o.registrationReports,
+      withdrawal: o.withdrawal,
+      other: o.otherOperators,
+      source: o.privacySource,
+      named:
+        o.operatorKnown === true || !!o.privacyService || !!o.otherOperators,
       stale,
       detail,
       vote: miss ? 0 : o.vpn ? 1 : -1,
@@ -572,6 +584,7 @@ export function vpnProfile(
         service: h.operator,
         at: h.at,
         stale: h.stale,
+        commercial: true,
         detail: "Server list",
         vote: 1,
         infra: true,
@@ -607,7 +620,7 @@ export function vpnProfile(
     label,
     reason,
     disputed,
-    assessment: weighSignals(rows, observations, now, hours),
+    assessment: weighSignals(rows, observations, now, hours, threat),
     families,
     rows,
     positive: yes.length,
@@ -617,7 +630,7 @@ export function vpnProfile(
 
 // Weigh the strongest current observation per evidence family. A range
 // and a server inventory can describe the same infrastructure.
-function weighSignals(rows, observations, now, hours) {
+function weighSignals(rows, observations, now, hours, threat) {
   const votes = new Map();
   for (const r of rows) {
     if (!r.vote || r.stale || !(r.at > 0 && r.at <= now + 60000)) continue;
@@ -636,28 +649,69 @@ function weighSignals(rows, observations, now, hours) {
     no = [...votes.values()].reduce((n, x) => n + Math.max(-x, 0), 0);
   const residential = fresh.some((o) => o.residentialProxy === true),
     hosting = fresh.some((o) => o.cloud === true);
-  const commercial = rows.some(
+  const named = rows.some(
     (r) =>
       !r.stale &&
       r.vote > 0 &&
-      r.service &&
+      (r.service || r.named) &&
       r.at > 0 &&
       now - r.at <= hours * 3600000 &&
       r.at <= now + 60000,
   );
+  const commercial = rows.some(
+    (r) =>
+      r.commercial &&
+      !r.stale &&
+      r.at > 0 &&
+      r.at <= now + 60000 &&
+      now - r.at <= hours * 3600000,
+  );
+  const supporting = rows.filter((r) => !r.infra && !r.stale && r.vote === 1);
+  const scanner =
+    fresh.some((o) => o.noise === true) &&
+    threat?.hits?.some(
+      (h) => !h.stale && ["MISP", "OpenFilters"].includes(h.feed),
+    );
+  const candidate =
+    !scanner &&
+    !commercial &&
+    !named &&
+    !residential &&
+    !votes.has("inventory") &&
+    !no &&
+    hosting &&
+    supporting.length >= 2 &&
+    !fresh.some((o) => o.relay || o.tor || o.mobile || o.proxy);
+  const explanation = candidate
+    ? "Multiple current providers flag a hosted address without a named operator. A small unlisted service could look the same. Verify against your own VPN logs."
+    : yes && no
+      ? "Providers disagree. Repeated observations from one provider do not settle the disagreement."
+      : named
+        ? "A provider identifies a service. Shared infrastructure can carry unrelated traffic."
+        : residential
+          ? "A provider reports a residential proxy. This does not identify the subscriber."
+          : scanner
+            ? "Scanner reporting overlaps a scanner range. Confirm the activity using the observed HA event."
+            : hosting
+              ? "A cloud server may be a relay, scanner or ordinary hosted application. Hosting alone cannot identify a tunnel."
+              : "A private endpoint may be absent from public inventories. Compare the event time with your own connection records.";
   const kind = residential
     ? "Residential proxy signal"
     : commercial
       ? "Commercial VPN network"
-      : votes.has("inventory")
-        ? "VPN infrastructure"
-        : yes && hosting
-          ? "Possible private tunnel"
-          : hosting
-            ? "Hosting network"
-            : yes
-              ? "VPN signal"
-              : "No current network classification";
+      : named
+        ? "Named VPN service"
+        : scanner
+          ? "Possible scanner"
+          : votes.has("inventory")
+            ? "VPN infrastructure"
+            : candidate
+              ? "Possible private tunnel"
+              : hosting
+                ? "Hosting network"
+                : yes
+                  ? "VPN signal"
+                  : "No current network classification";
   const balance =
     yes && no
       ? yes - no >= 2
@@ -672,5 +726,5 @@ function weighSignals(rows, observations, now, hours) {
           : no
             ? "Negative checks only"
             : "Insufficient evidence";
-  return { kind, balance, yes, no };
+  return { kind, balance, yes, no, candidate, explanation };
 }

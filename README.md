@@ -23,10 +23,13 @@ All screenshots use isolated simulated data. [Mobile](docs/mobile.png) · [Inter
 
 ![Midnight Sentinel with a local map and simulated alerts](docs/midnight.png)
 
-## Upgrading to 2.0.9
+## Upgrading to 2.1.0
 
 Back up Sentinel first. In Home Assistant, update **HA Sentinel** under **Settings → Apps** and update the companion separately in HACS. Restart Home Assistant after the HACS change. Open **System Health** in Sentinel to check both versions. Companion snapshots must be enabled for the version check. Recent version mismatches appear across the dashboard. Stale signals stay unconfirmed.
 
+- **[Campaigns](sentinel/DOCS.md#campaign-intelligence)** links failures and reviewed bans across days by network or organisation. Select a graph node to inspect an address or choose **Replay group** for its dated activity.
+- **Investigation Centre → VPN history** compares 7, 30 or 90 days. A possible private tunnel requires multiple current provider signals and hosting. Repeated readings from the same source cannot settle a disagreement. The optional on-device summary uses counts and flags only.
+- **Settings → Request limits** supports shorter per-provider cache lifetimes. Under **Scheduled ban reviews**, adaptive timing is optional. Existing budgets remain in force. **Blocklist → Estimate requests** previews an import without sending addresses. Pending ban imports and IP Tools batches can resume after a restart. Cancel unwanted batches before restarting.
 - **[Response Centre](sentinel/DOCS.md#response-centre)** groups pending failures by source. Investigate an event, flag a false positive or record a legitimate device without changing access. Automatic temporary proxy blocks are optional under **Detection Rules**. Read the [safeguards](sentinel/DOCS.md#optional-temporary-proxy-blocks) before enabling them.
 - **Investigation Centre → Network relationships** links cases across time by network and shows changes in recorded attribution. VPN evidence explains freshness, shared lists and remaining uncertainty.
 - **Reports → Weekly security intelligence** compares new and recurring sources, provider activity, cache reuse and changes in reputation. Download a redacted PDF from the same screen.

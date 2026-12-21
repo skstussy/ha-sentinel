@@ -319,3 +319,43 @@ test("dated ownership snapshots reuse the observation date, deduplicate and expi
     [64512, 64513],
   );
 });
+
+test("a disputed older month gets the first missing archive slot without an address in the URL", async (t) => {
+  const s = setup(t);
+  const now = Date.now(),
+    older = now - 50 * day,
+    recent = now - 3 * day;
+  const items = [
+    { ip: address, banned: older, review: {} },
+    { ip: "1.1.1.1", banned: recent, review: {} },
+  ];
+  const calls = [];
+  assert.equal(
+    s.action(
+      { action: "settings", config: { ...s.config, archiveAuto: true } },
+      "test",
+    ),
+    undefined,
+  );
+  const a = collector(
+    s,
+    { state: () => ({ items }) },
+    requestBudget(s.db, () => s.config.quotas),
+    async (url) => {
+      calls.push(url);
+      return new Response("fixture");
+    },
+    () => now,
+    async () => ({ snapshots: 1, days: [[utcDay(older), []]] }),
+  );
+  t.after(() => a.stop());
+  a.tick(() => new Set([address]));
+  for (let i = 0; i < 50 && a.phase() !== "Ready"; i++) await sleep(5);
+  assert.equal(calls.length, 1);
+  assert.ok(
+    calls[0].endsWith("exit-list-" + utcDay(older).slice(0, 7) + ".tar.xz"),
+  );
+  assert.ok(!calls[0].includes(address));
+  assert.equal(a.info(address, utcDay(older)).match, false);
+  a.stop();
+});

@@ -1,3 +1,4 @@
+import { gzipSync, gunzipSync } from "node:zlib";
 import ipaddr from "ipaddr.js";
 import { ip, external } from "./security.mjs";
 import { day, utcDay } from "./shared.mjs";
@@ -51,7 +52,21 @@ export async function proxyCheck(address, key, request) {
   )?.[1];
   const d = result?.detections;
   if (!d) throw Error("Missing detections");
+  const count = (v, max = 1000000000) =>
+    Number.isSafeInteger(v) && v >= 0 && v <= max ? v : undefined;
+  const history = result.detection_history?.anonymous;
+  const additional = result.operator?.additional_operators;
   return signals({
+    detectionConfidence: count(d.confidence, 100),
+    deviceEstimate: count(result.device_estimate?.address),
+    subnetEstimate: count(result.device_estimate?.subnet),
+    loginReports: count(result.attack_history?.login_attempt),
+    registrationReports: count(result.attack_history?.registration_attempt),
+    delisted: bool(history?.delisted),
+    withdrawal: history?.delisted === true ? stamp(history.date) : undefined,
+    otherOperators: Array.isArray(additional)
+      ? additional.slice(0, 4).map(operatorName).filter(Boolean).join(", ")
+      : undefined,
     vpn: bool(d.vpn),
     proxy: bool(d.proxy),
     residentialProxy: bool(d.residential_proxy),
@@ -72,6 +87,8 @@ export async function proxyCheck(address, key, request) {
               "public_proxy",
               "datacenter",
               "corporate_vpn",
+              "datacenter_vpns",
+              "residential_proxies",
             ].includes(v),
           )
           .slice(0, 6)
@@ -94,7 +111,10 @@ export async function ipapi(address, key, request) {
       ? true
       : undefined) ??
     bool(d.is_vpn) ??
-    (d.is_vpn === 1 || d.is_vpn === "true" || d.is_vpn?.is_vpn === true
+    (d.is_vpn === 1 ||
+    d.is_vpn === "1" ||
+    d.is_vpn === "true" ||
+    d.is_vpn?.is_vpn === true
       ? true
       : undefined);
   return signals({
@@ -188,6 +208,9 @@ export function vpnLists(db) {
   db?.exec(
     "CREATE TABLE IF NOT EXISTS vpn_lists(family TEXT PRIMARY KEY,observed INTEGER NOT NULL,body TEXT NOT NULL)",
   );
+  db?.exec(
+    "CREATE TABLE IF NOT EXISTS vpn_snapshots(family TEXT,at INTEGER,body BLOB,PRIMARY KEY(family,at))",
+  );
   function parse(family, raw, at) {
     const lines = raw.trim().split(/\s+/);
     if (!raw.trim() || lines.length > 60000) throw Error("Invalid list");
@@ -223,16 +246,34 @@ export function vpnLists(db) {
       true,
     );
     const list = parse(family, raw, Date.now());
-    if (db?.isOpen)
+    if (db?.isOpen) {
+      const prior = db
+        .prepare("SELECT observed,body FROM vpn_lists WHERE family=?")
+        .get(family);
+      if (
+        prior &&
+        prior.observed < list.at &&
+        prior.observed >= list.at - 90 * day
+      ) {
+        db.prepare("INSERT OR IGNORE INTO vpn_snapshots VALUES(?,?,?)").run(
+          family,
+          prior.observed,
+          gzipSync(prior.body, { level: 1 }),
+        );
+      }
+      db.prepare(
+        "DELETE FROM vpn_snapshots WHERE family=? AND at NOT IN (SELECT at FROM vpn_snapshots WHERE family=? ORDER BY at DESC LIMIT 30)",
+      ).run(family, family);
       db.prepare("INSERT OR REPLACE INTO vpn_lists VALUES(?,?,?)").run(
         family,
         list.at,
         raw.trim(),
       );
+    }
     lists.set(family, list);
     return list;
   }
-  return async (address, request) => {
+  const lookup = async (address, request) => {
     const target = ipaddr.process(address),
       family = target.kind();
     let list = read(family),
@@ -255,6 +296,39 @@ export function vpnLists(db) {
       data: { vpn: list.ranges.some(([net, n]) => target.match(net, n)) },
     };
   };
+  lookup.historical = (address, time) => {
+    if (
+      !db?.isOpen ||
+      !Number.isSafeInteger(time) ||
+      time > Date.now() ||
+      time <= 0
+    )
+      return null;
+    const target = ipaddr.process(address),
+      family = target.kind();
+    const latest = db
+      .prepare(
+        "SELECT observed AS at,body FROM vpn_lists WHERE family=? AND observed<=? AND observed>?",
+      )
+      .get(family, time, time - day);
+    const row =
+      latest ||
+      db
+        .prepare(
+          "SELECT at,body FROM vpn_snapshots WHERE family=? AND at<=? AND at>? ORDER BY at DESC LIMIT 1",
+        )
+        .get(family, time, time - day);
+    if (!row) return null;
+    const raw = latest
+      ? row.body
+      : gunzipSync(row.body, { maxOutputLength: 4000000 }).toString();
+    const list = parse(family, raw, row.at);
+    return {
+      at: row.at,
+      match: list.ranges.some(([net, n]) => target.match(net, n)),
+    };
+  };
+  return lookup;
 }
 
 export function lifetime(p, data, config) {
@@ -267,5 +341,8 @@ export function lifetime(p, data, config) {
         ? (config?.proxyMinutes ?? 15)
         : (config?.cleanMinutes ?? 60))
     );
-  return (config?.cacheHours ?? 24) * 3600000;
+  return (
+    Math.min(config?.cacheHours ?? 24, config?.providerHours?.[p] ?? 24) *
+    3600000
+  );
 }

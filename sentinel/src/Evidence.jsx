@@ -123,6 +123,15 @@ export function ReviewSettings({ config, change, demo }) {
         </div>
         <Help topic="schedule" label="How scheduling works" />
       </div>
+      {toggle(
+        "reviewAdaptive",
+        "Adapt high and disputed reviews to evidence freshness",
+      )}
+      <small>
+        When enabled, these reviews can run at the stale threshold if earlier
+        than the selected interval, with a 24-hour minimum. Existing deadlines,
+        budgets and cooldowns still apply.
+      </small>
       {toggle("reviewAlerts", "Notify when reviewed ban evidence changes")}
       <small>
         Uses your notification channels and quiet hours. Messages omit
@@ -437,15 +446,18 @@ export function Signals({ profile: p, compact = false, state, threat }) {
                 {p.assessment.kind} · support {p.assessment.yes} / against{" "}
                 {p.assessment.no}
               </p>
+              {!compact && <p>{p.assessment.explanation}</p>}
               {!compact && (
                 <details>
                   <summary>How evidence is weighted</summary>Recent exit
                   activity gets four points, a provider verdict two and shared
                   infrastructure lists one in total. Older signals in the second
                   half of the freshness window count half. Stale signals and
-                  list misses carry no weight. Hosting with an unnamed VPN
-                  signal can suggest a private tunnel. Neither a score nor a
-                  listed network proves how this connection was made.
+                  list misses carry no weight. A private tunnel candidate needs
+                  hosting and two current provider flags, with no named service,
+                  opposing result, inventory match or competing relay signal.
+                  Neither a score nor a listed network proves how this
+                  connection was made.
                 </details>
               )}
             </>
@@ -528,6 +540,31 @@ export function Signals({ profile: p, compact = false, state, threat }) {
                   dates can include other services.
                 </small>
               )}
+              {r.confidence != null && (
+                <small>
+                  Detection confidence · {r.confidence}/100 · provider scale,
+                  not VPN probability
+                </small>
+              )}
+              {r.source && <small>{r.source}</small>}
+              {(r.devices != null || r.subnet != null) && (
+                <small>
+                  Device estimates · address {r.devices ?? "unknown"} · subnet{" "}
+                  {r.subnet ?? "unknown"}
+                </small>
+              )}
+              {(r.logins != null || r.registrations != null) && (
+                <small>
+                  Provider activity · login {r.logins ?? "unknown"} ·
+                  registration {r.registrations ?? "unknown"} · separate from HA
+                </small>
+              )}
+              {r.withdrawal && (
+                <small>
+                  Anonymous listing withdrawn · {date(r.withdrawal)}
+                </small>
+              )}
+              {r.other && <small>Other operators · {r.other}</small>}
               {r.services && <small>Operator services · {r.services}</small>}
             </div>
           </div>

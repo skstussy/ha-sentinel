@@ -158,6 +158,18 @@ export function Providers({ state, go, action }) {
                 </div>
                 <div>
                   <b>{t ? percentage(t.hits, t.hits + t.fresh) : "—"} cached</b>
+                  <div className="ciTrack">
+                    <i
+                      style={{
+                        width: t?.hits
+                          ? percentage(t.hits, t.hits + t.fresh)
+                          : "0%",
+                      }}
+                    />
+                  </div>
+                  <small>
+                    {t?.hits || 0} cache hits · {t?.fresh || 0} fresh results
+                  </small>
                   <small>{u?.requests || 0} requests this session</small>
                   <small>
                     {on
@@ -422,7 +434,15 @@ export function ArchiveLookup({ ip, rows, ban, state, api }) {
               ? "Observed exit on this UTC day"
               : r?.match === false
                 ? "No observed match · inconclusive"
-                : "No day coverage"}
+                : loading && r?.current === r?.month && r?.month
+                  ? "Pending · checking archive"
+                  : r?.retry > state.now
+                    ? "Unavailable · retry after " + when(r.retry)
+                    : r?.checked
+                      ? "Unavailable · day missing"
+                      : state.config.archiveAuto
+                        ? "Pending · subject to eligibility and quota"
+                        : "No day coverage"}
           </b>
         </span>
       </div>
@@ -723,6 +743,12 @@ export function Pulse({ state, go, rows }) {
   );
   return (
     <section className="card opsCard stack2 revPulse">
+      <div className="opsHead">
+        <h2>Priority watch</h2>
+        <button className="btn" onClick={() => go(18)}>
+          Explore campaigns →
+        </button>
+      </div>
       <div className="revStrip">
         <button
           className="rxPeak"

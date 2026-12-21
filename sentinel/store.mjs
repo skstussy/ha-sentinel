@@ -48,6 +48,8 @@ function verdict(provider, row) {
     )
       fields[k] = v;
   }
+  if (fields.vpn && (row.privacyService || row.otherOperators))
+    fields.operatorKnown = true;
   if (provider === "ipapi.is" && fields.vpn) {
     if (["exit_node", "vpn_server"].includes(row.vpnKind))
       fields.vpnKind = row.vpnKind;
@@ -66,6 +68,31 @@ function verdict(provider, row) {
         row[k] <= row.at + 60000
       )
         fields[k] = row[k];
+  if (provider === "ProxyCheck" && Object.keys(fields).length) {
+    for (const key of [
+      "detectionConfidence",
+      "deviceEstimate",
+      "subnetEstimate",
+      "loginReports",
+      "registrationReports",
+    ]) {
+      const v = row[key];
+      if (
+        Number.isSafeInteger(v) &&
+        v >= 0 &&
+        v <= (key === "detectionConfidence" ? 100 : 1000000000)
+      )
+        fields[key] = v;
+    }
+    if (typeof row.delisted === "boolean") fields.delisted = row.delisted;
+    if (
+      fields.delisted &&
+      Number.isSafeInteger(row.withdrawal) &&
+      row.withdrawal > 0 &&
+      row.withdrawal <= row.at + 60000
+    )
+      fields.withdrawal = row.withdrawal;
+  }
   if (provider === "ExoneraTor") {
     if (
       typeof fields.historicalRelay !== "boolean" ||
@@ -222,6 +249,10 @@ export function database(
   function purge() {
     const cutoff = Date.now() - config.retention * day;
     q("DELETE FROM ownership WHERE at<?").run(cutoff);
+    if (q("SELECT 1 FROM sqlite_master WHERE name='vpn_snapshots'").get())
+      q("DELETE FROM vpn_snapshots WHERE at<?").run(
+        Math.max(cutoff, Date.now() - 90 * day),
+      );
     hub.purge(cutoff);
     activityLog.purge(cutoff);
     for (const [table, field] of [
@@ -237,6 +268,11 @@ export function database(
       Date.now(),
       Date.now() - config.cacheHours * 3600000,
     );
+    for (const [name, hours] of Object.entries(config.providerHours)) {
+      q(
+        "UPDATE provider_cache SET expires=min(expires, observed+?) WHERE service=?",
+      ).run(hours * 3600000, name);
+    }
     q("DELETE FROM events WHERE time<?").run(cutoff);
     q("DELETE FROM reputation WHERE at<?").run(cutoff);
     q("DELETE FROM ban_reviews WHERE checked<?").run(cutoff);
@@ -534,6 +570,7 @@ export function database(
           "autoMinutes",
           "rules",
           "cacheHours",
+          "providerHours",
           "osintMode",
           "providers",
         ].some((k) => JSON.stringify(config[k]) !== JSON.stringify(r.data[k]))

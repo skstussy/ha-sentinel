@@ -62,6 +62,7 @@ const dots = (
   </g>
 );
 export function World({
+  focusIPs,
   focusASN,
   heatTime,
   events,
@@ -934,10 +935,14 @@ export function World({
                 <g
                   className={
                     "pin" +
+                    ((focusIPs &&
+                      [...point.members.keys()].some((ip) =>
+                        focusIPs.has(ip),
+                      )) ||
                     (focusASN &&
-                    [...point.members.values()].some(
-                      (m) => m.latest.asn === focusASN,
-                    )
+                      [...point.members.values()].some(
+                        (m) => m.latest.asn === focusASN,
+                      ))
                       ? " networkPin"
                       : "") +
                     (multiple ? " clusterPin" : "") +

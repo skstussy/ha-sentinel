@@ -120,6 +120,7 @@ export function BanReview({
   masked,
   initialIp,
 }) {
+  const [estimate, quote] = useState(null);
   const [remote, select] = useState([]);
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState(initialIp || "");
@@ -137,6 +138,7 @@ export function BanReview({
   const items = bans.items.filter(
     (item) => masked || item.ip.includes(search.trim().toLowerCase()),
   );
+  const token = bans.revision + selected.join("/");
   async function start() {
     setBusy(true);
     try {
@@ -199,6 +201,46 @@ export function BanReview({
                   </label>
                 ))}
             </fieldset>
+          )}
+          {selected.length > 0 && (
+            <div className="stack2">
+              <button
+                className="btn"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    const r = await action("preview-bans", {
+                      providers: selected,
+                      revision: bans.revision,
+                    });
+                    quote({ token, rows: r?.estimate });
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                Estimate requests
+              </button>
+              {estimate?.token === token &&
+                estimate.rows?.map((r) => (
+                  <small key={r.name}>
+                    {r.name} · {r.hits} cached · up to {r.requests} requests now{" "}
+                    {r.missing
+                      ? "· key missing"
+                      : r.paused
+                        ? "· paused"
+                        : r.until
+                          ? "· deferred until " + date(r.until)
+                          : ""}
+                  </small>
+                ))}
+              <small>
+                Estimates use local data. Deferred checks may use quota later.
+                Unfinished batches resume after restart while the ban list and
+                permissions still match.
+              </small>
+            </div>
           )}
           <div className="row">
             <button

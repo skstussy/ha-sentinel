@@ -66,7 +66,7 @@ export function collector(
     return [...items.values()].sort((a, b) => b.date.localeCompare(a.date));
   }
   let summary = { eligible: 0, checked: 0, hits: 0, matches: [] };
-  function tick() {
+  function tick(priorities) {
     if (closed || job || !store.config.archiveAuto) {
       if (!store.config.archiveAuto)
         summary = { eligible: 0, checked: 0, hits: 0, matches: [] };
@@ -80,6 +80,14 @@ export function collector(
           .filter((m) => m.checked >= cutoff())
           .map((m) => [m.month, m]),
       );
+    const priority = rows.length && priorities ? priorities() : new Set();
+    for (const r of rows)
+      if (
+        priority.has(r.ip) &&
+        months.size < 6 &&
+        !months.has(r.date.slice(0, 7))
+      )
+        months.set(r.date.slice(0, 7), r);
     let date, addresses;
     summary = { eligible: rows.length, checked: 0, hits: 0, matches: [] };
     for (const r of rows) {
@@ -99,7 +107,10 @@ export function collector(
       }
     }
     for (const [month, row] of [...months].sort(
-      ([a], [b]) => (valid.get(a)?.checked || 0) - (valid.get(b)?.checked || 0),
+      ([a, x], [b, y]) =>
+        Number(valid.has(a)) - Number(valid.has(b)) ||
+        Number(priority.has(y.ip)) - Number(priority.has(x.ip)) ||
+        (valid.get(a)?.checked || 0) - (valid.get(b)?.checked || 0),
     )) {
       const item = info(row.ip, row.date);
       if (!item.error && item.next <= clock()) {

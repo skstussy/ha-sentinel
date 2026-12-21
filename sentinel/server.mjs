@@ -277,6 +277,22 @@ export async function makeApp(env = process.env, args = process.argv) {
     if (!address) return res.status(400).json({ error: "Invalid address" });
     res.json(store.reputation(address));
   });
+  app.get("/api/range-history", (req, res) => {
+    const address = ip(req.query.ip),
+      at = Number(req.query.at);
+    if (!address || !Number.isSafeInteger(at) || at < 1)
+      return res.sendStatus(400);
+    if (!live || !store.config.providers.includes("X4BNet"))
+      return res.json(null);
+    if (
+      !live.reviews
+        .state()
+        .items.some((b) => b.review && b.ip === address && b.banned === at) &&
+      !store.source(address).some((e) => e.time === at)
+    )
+      return res.json(null);
+    return res.json(live.rangeHistory(address, at));
+  });
   app.get("/api/ownership", (req, res) => {
     const address = ip(req.query.ip);
     if (!address) return res.sendStatus(400);
@@ -343,6 +359,8 @@ export async function makeApp(env = process.env, args = process.argv) {
       store.audit(req.actor, "Requested forwarding check");
       return res.json({ ok: true });
     }
+    if (req.body?.action === "preview-bans" && live)
+      return res.json(await live.reviews.preview(req.body));
     if (["import-bans", "cancel-import"].includes(req.body?.action)) {
       if (!live) return res.status(400).json({ error: "Live mode required." });
       if (req.body.action === "cancel-import") live.reviews.cancel();

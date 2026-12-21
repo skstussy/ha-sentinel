@@ -1,4 +1,8 @@
 import { test, expect } from "@playwright/test";
+// The live poll can still be inside a route handler at the last assertion.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "wait" });
+});
 test.beforeEach(async ({ page }) => {
   page.on("pageerror", (e) => {
     throw e;

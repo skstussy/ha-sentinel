@@ -413,8 +413,9 @@ export async function connect(store, health, env, opts) {
       route(batch + " grouped security alerts · Review activity in Sentinel.");
       batch = 0;
     }
+    tools.resume();
     archives.purge();
-    archives.tick();
+    archives.tick(monitor.priorities);
     monitor.tick().catch(() => {
       if (!stopped) health["Scheduled reviews"] = "Review interrupted";
     });
@@ -514,6 +515,7 @@ export async function connect(store, health, env, opts) {
   const interval = setInterval(sync, 45000);
   return {
     receive,
+    rangeHistory: intel.historical,
     providerHistory: budget.history,
     archives,
     verifyLogs,
@@ -661,7 +663,7 @@ export async function connect(store, health, env, opts) {
       archives.stop();
       monitor.stop();
       feeds.stop();
-      reviews.cancel();
+      reviews.stop();
       geo.stop();
       clearInterval(interval);
       clearInterval(heartbeat);

@@ -26,6 +26,11 @@ export function banReviews(store, intel, budget) {
   const save = store.db.prepare(
     "INSERT OR REPLACE INTO ban_reviews VALUES (?,?,?,?)",
   );
+  store.db.exec(
+    "CREATE TABLE IF NOT EXISTS ban_queue(id INTEGER PRIMARY KEY,revision TEXT,pending TEXT)",
+  );
+  const checkpoint = store.db.prepare("REPLACE INTO ban_queue VALUES(1,?,?)");
+  let restored = false;
   const saved = store.db.prepare("SELECT * FROM ban_reviews");
   let current = new Map(),
     revision = "",
@@ -48,12 +53,46 @@ export function banReviews(store, intel, budget) {
       .update(JSON.stringify([...current]))
       .digest("hex");
     if (job && job.revision !== revision) cancel();
+    if (!restored) {
+      restored = true;
+      const row = store.db.prepare("SELECT * FROM ban_queue").get();
+      if (row?.revision === revision) {
+        const active = new Map(
+          state()
+            .items.filter((b) => b.eligible)
+            .map((b) => [b.ip, b]),
+        );
+        const queue = JSON.parse(row.pending)
+          .filter(
+            (e) =>
+              active.has(e.ip) &&
+              !store.protectedSource(e.ip) &&
+              store.policy(e.ip)?.status !== "trusted",
+          )
+          .map((e) => ({
+            ...e,
+            review: active.get(e.ip).review || {},
+            pending: e.pending.filter(
+              (p) =>
+                providerNames.includes(p) &&
+                p !== "ExoneraTor" &&
+                store.config.providers.includes(p),
+            ),
+          }))
+          .filter((e) => e.pending.length);
+        if (queue.length) {
+          job = { revision, queue };
+          schedule(job, 250);
+        } else cancel();
+      } else if (row) cancel();
+    }
     return [...current.keys()];
   }
 
   function cancel() {
     clearTimeout(timer);
     job = null;
+    if (store.db.isOpen) store.db.exec("DELETE FROM ban_queue");
   }
   function progress() {
     return {
@@ -78,6 +117,18 @@ export function banReviews(store, intel, budget) {
     return { ...progress(), items };
   }
   function schedule(batch, delay) {
+    if (!batch.persisted)
+      checkpoint.run(
+        batch.revision,
+        JSON.stringify(
+          batch.queue.map(({ ip, pending, started }) => ({
+            ip,
+            pending,
+            started,
+          })),
+        ),
+      );
+    batch.persisted = true;
     timer = setTimeout(() => {
       processOne(batch).catch(() => {
         if (batch !== job) return;
@@ -113,6 +164,7 @@ export function banReviews(store, intel, budget) {
     );
     const result = await intel(entry.ip, selected);
     if (batch !== job) return;
+    batch.persisted = false;
     batch.queue.shift();
     const usage = budget.usage();
     entry.pending = [];
@@ -178,5 +230,36 @@ export function banReviews(store, intel, budget) {
     job = { queue, revision };
     schedule(job, 0);
   }
-  return { load, start, cancel, state, progress };
+  async function preview({ revision: expected, providers }) {
+    if (
+      !revision ||
+      expected !== revision ||
+      !Array.isArray(providers) ||
+      providers.length > providerNames.length ||
+      providers.some(
+        (p) => p === "ExoneraTor" || !store.config.providers.includes(p),
+      )
+    )
+      return { error: "Refresh providers and bans." };
+    return {
+      estimate: await intel.preview(
+        state()
+          .items.filter((b) => b.eligible)
+          .map((b) => b.ip),
+        providers,
+      ),
+    };
+  }
+  return {
+    load,
+    start,
+    cancel,
+    state,
+    progress,
+    preview,
+    stop() {
+      clearTimeout(timer);
+      job = null;
+    },
+  };
 }

@@ -69,6 +69,8 @@ import "./workbench.css";
 import "./revision.css";
 import { Providers, VersionNotice } from "./Revision.jsx";
 import { Onboarding, ProviderTests } from "./Workbench";
+import { Campaigns } from "./Campaigns";
+import { Network } from "lucide-react";
 import { ResponseCentre, ThreatToast, Weekly } from "./Response";
 import { Centre, downloadPdf } from "./Centre";
 import { IPTools } from "./IPTools";
@@ -112,6 +114,7 @@ const pages = [
   "IP Tools",
   "Providers",
   "Response Centre",
+  "Campaign Intelligence",
 ];
 const icons = [
   LayoutDashboard,
@@ -132,6 +135,7 @@ const icons = [
   Telescope,
   Activity,
   ShieldBan,
+  Network,
 ];
 const date = (t) =>
   new Date(t).toLocaleString("en-GB", {
@@ -276,7 +280,11 @@ function App() {
     try {
       say("");
       const result = await api("action", { action, ...payload });
-      if (action === "preview-tests" || action === "preview-reviews")
+      if (
+        action === "preview-bans" ||
+        action === "preview-tests" ||
+        action === "preview-reviews"
+      )
         return result;
       if (action === "test-provider") {
         await refresh();
@@ -463,30 +471,30 @@ function App() {
           </button>
         </div>
         <nav>
-          {[0, 12, 1, 2, 3, 10, 17, 13, 4, 15, 5, 6, 7, 8, 11, 14, 16, 9].map(
-            (i) => {
-              const p = pages[i];
-              let Icon = icons[i];
-              return (
-                <React.Fragment key={p}>
-                  {[0, 4, 7].includes(i) && (
-                    <label>
-                      {{ 0: "Monitoring", 4: "Protection", 7: "System" }[i]}
-                    </label>
-                  )}
-                  <button
-                    title={p}
-                    onClick={() => go(i)}
-                    className={page === i ? "active" : ""}
-                  >
-                    <Icon />
-                    <span>{p}</span>
-                    {i === 1 && <i />}
-                  </button>
-                </React.Fragment>
-              );
-            },
-          )}
+          {[
+            0, 12, 1, 2, 3, 10, 17, 18, 13, 4, 15, 5, 6, 7, 8, 11, 14, 16, 9,
+          ].map((i) => {
+            const p = pages[i];
+            let Icon = icons[i];
+            return (
+              <React.Fragment key={p}>
+                {[0, 4, 7].includes(i) && (
+                  <label>
+                    {{ 0: "Monitoring", 4: "Protection", 7: "System" }[i]}
+                  </label>
+                )}
+                <button
+                  title={p}
+                  onClick={() => go(i)}
+                  className={page === i ? "active" : ""}
+                >
+                  <Icon />
+                  <span>{i === 18 ? "Campaigns" : p}</span>
+                  {i === 1 && <i />}
+                </button>
+              </React.Fragment>
+            );
+          })}
         </nav>
         <div className="base">
           <button
@@ -652,6 +660,13 @@ function App() {
           {...{ state, go }}
           hidden={wall || p.mask || p.privacy || demo}
         />
+        {page === 18 && (
+          <Campaigns
+            state={state}
+            go={go}
+            masked={p.mask || p.privacy || wall}
+          />
+        )}
         {page === 17 && (
           <ResponseCentre
             {...{ state, go, open, action, ask }}

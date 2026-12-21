@@ -1,3 +1,4 @@
+import { ResponseBrief } from "./Campaigns";
 import React, { useMemo, useState, useEffect, useRef } from "react";
 import {
   ArrowRight,
@@ -316,6 +317,7 @@ function Decision({ e, state, go, open, action, ask, masked }) {
           {policy?.status || file?.stage || "No policy"}
         </small>
       </div>
+      {!masked && <ResponseBrief key={e.ip} {...{ state, e, go }} />}
       <div className="revInset">
         <h3>
           {e.status

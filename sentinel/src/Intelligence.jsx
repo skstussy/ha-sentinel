@@ -162,6 +162,36 @@ export function RateSettings({ hours, config, limits, usage, change, demo }) {
         ipapi.is and ExoneraTor use the configured lifetime. X4BNet lists last
         24 hours. Local GeoLite2 reads use the installed database.
       </p>
+      <details>
+        <summary>Shorter cache lifetimes by provider</summary>
+        <p>
+          Leave blank to inherit the global lifetime. The shorter value wins.
+          More frequent checks can use more quota.
+        </p>
+        {providerNames
+          .filter(
+            (n) => !["Tor", "ProxyCheck", "GeoLite2", "X4BNet"].includes(n),
+          )
+          .map((name) => (
+            <label key={name}>
+              {name} · hours
+              <input
+                type="number"
+                min="1"
+                max="24"
+                disabled={demo}
+                placeholder={String(hours)}
+                value={config.providerHours?.[name] ?? ""}
+                onChange={(e) => {
+                  const next = { ...config.providerHours };
+                  if (e.target.value === "") delete next[name];
+                  else next[name] = Number(e.target.value);
+                  change("providerHours", next);
+                }}
+              />
+            </label>
+          ))}
+      </details>
       {["proxyMinutes", "cleanMinutes"].map((field, i) => (
         <label key={field}>
           ProxyCheck · {i ? "clean" : "anonymous"} cache (minutes)

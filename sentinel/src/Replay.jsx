@@ -44,7 +44,7 @@ export function Replay({
   );
   const [snapshot] = useState(profiles || {}),
     [current, view] = useState(false),
-    [highlight, light] = useState(false);
+    [highlight, light] = useState(!!initialCampaign);
   const enriched = useMemo(
     () =>
       saved.map((e) => {
@@ -61,6 +61,10 @@ export function Replay({
   const [group, pick] = useState(initialCampaign || null),
     [heat, glow] = useState(false),
     [tour, travel] = useState(false);
+  const focusIPs = useMemo(
+    () => (group?.links ? new Set(group.ips) : null),
+    [group],
+  );
   const masked = mapProps.p.mask || mapProps.p.privacy;
   const rows = useMemo(() => {
     const base = current ? enriched : saved;
@@ -168,6 +172,12 @@ export function Replay({
       className={"replay" + (cinema ? " cinema2" : "")}
       aria-label="Historical replay"
     >
+      {group?.links && !masked && (
+        <div className="ciSummary">
+          <b>Campaign · {group.links.join(" · ")}</b> {group.ips.length} sources
+          · {group.strength} · dated activity
+        </div>
+      )}
       <div className="card replayControls">
         <div className="replayFilters">
           <select
@@ -507,7 +517,8 @@ export function Replay({
           full
           replay
           heatTime={heat ? selected.time : 0}
-          focusASN={highlight && !masked ? selected.asn : null}
+          focusIPs={!masked && focusIPs}
+          focusASN={highlight && !masked ? selected?.asn : null}
           timeline={[source, a, b, JSON.stringify(filters), index].join("/")}
           p={{
             ...mapProps.p,

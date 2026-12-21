@@ -1,3 +1,4 @@
+import { CaseReview } from "./Campaigns";
 import { CaseEvidence } from "./Evidence";
 import React, { useState, useEffect, useMemo } from "react";
 import ipaddr from "ipaddr.js";
@@ -570,6 +571,7 @@ function Dossier({ drafts, ip, state, action, api, go, select }) {
         </span>
       </div>
       <CaseContext {...{ state, ip, rows, facts, ban, api }} />
+      <CaseReview key={ip} {...{ ip, state, series, rows, ban, api, go }} />
       <Relationships {...{ ip, state, rows, ban, select, api }} />
       <Assessment {...{ state, ip, rows, facts, ban, loading }} />
       <CaseEvidence {...{ state, ip, rows, facts, ban, series, select, api }} />

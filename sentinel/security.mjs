@@ -11,6 +11,7 @@ import {
 } from "./shared.mjs";
 export const configSchema = z.strictObject({
   commercialVPN: z.boolean().default(false),
+  reviewAdaptive: z.boolean().default(false),
   reviewAuto: z.boolean().default(false),
   reviewAlerts: z.boolean().default(false),
   reviewServices: z
@@ -55,6 +56,16 @@ export const configSchema = z.strictObject({
   osintMode: z.enum(["passive", "active"]).default("passive"),
   proxyMinutes: z.int().min(1).max(15).default(15),
   cleanMinutes: z.int().min(10).max(60).default(60),
+  providerHours: z
+    .partialRecord(
+      z.enum(
+        providerNames.filter(
+          (n) => !["GeoLite2", "Tor", "ProxyCheck", "X4BNet"].includes(n),
+        ),
+      ),
+      z.int().min(1).max(24),
+    )
+    .default({}),
   cacheHours: z.int().min(1).max(24).default(24),
   staleHours: z.int().min(1).max(8760).default(72),
   ipinfoPlus: z.boolean().default(false),

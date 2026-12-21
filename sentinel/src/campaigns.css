@@ -1,0 +1,337 @@
+.ciPage,
+.ciCase,
+.ciSplit,
+.ciFocus,
+.ciList,
+.ciDetail,
+.ciDrawer,
+.ciStats,
+.ciStats > div,
+.ciWall {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.ciBanner {
+  background:
+    radial-gradient(
+      ellipse at top right,
+      color-mix(in srgb, var(--accent) 14%, transparent),
+      transparent 68%
+    ),
+    var(--card);
+}
+.ciPage h2,
+.ciCase h3,
+.ciDetail > b,
+.ciSummary,
+.ciTabs,
+.ciNodes {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.ciPage input {
+  min-width: 0;
+  max-width: min(100%, 360px);
+}
+.ciPage small,
+.ciCase small,
+.ciDrawer small {
+  display: block;
+  font-size: 13px;
+  color: var(--subtle);
+  line-height: 1.55;
+}
+.ciPage p,
+.ciCase p,
+.ciDrawer p {
+  line-height: 1.55;
+  margin: 4px 0;
+}
+.ciSplit {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(0, 2.5fr);
+  gap: 16px;
+  align-items: start;
+}
+.ciList {
+  display: grid;
+  gap: 10px;
+  overflow-y: auto;
+  max-height: 78vh;
+  padding: 4px;
+  scrollbar-width: thin;
+}
+.ciList button,
+.ciNodes button,
+.ciTabs button,
+.ciGraph button {
+  cursor: pointer;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  min-height: 42px;
+  background: var(--card);
+  padding: 8px 12px;
+  color: var(--ink);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.ciList button {
+  justify-content: stretch;
+  text-align: left;
+  display: grid;
+  gap: 6px;
+  padding: 16px;
+}
+.ciList b {
+  font-size: 18px;
+}
+:is(.ciList, .ciNodes, .ciTabs, .ciGraph)
+  button:is([aria-pressed="true"], :hover, :focus-visible) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 13%, var(--card));
+}
+.ciList button[aria-pressed="true"] {
+  box-shadow: inset 4px 0 var(--accent);
+}
+.ciStats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.ciStats > div,
+.ciDetail,
+.ciDrawer,
+.ciSummary,
+.ciCase {
+  padding: 14px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--accent) 5%, var(--card));
+  border-radius: 14px;
+}
+.ciStats b {
+  font-size: 24px;
+}
+.ciContext summary {
+  cursor: pointer;
+  color: var(--ink);
+  line-height: 1.55;
+}
+.ciContext[open] summary {
+  margin-bottom: 8px;
+}
+.ciContext .rxChip {
+  font-size: 12px;
+}
+.ciBanner .ciTabs {
+  gap: 5px;
+}
+.ciBanner .ciTabs button {
+  font-size: 13px;
+  padding: 6px 8px;
+}
+.ciDetail {
+  border-left: 3px solid var(--accent);
+}
+.ciDetail details,
+.ciDrawer[open] > .ciDetail,
+.ciCase .btn,
+.ciDrawer .btn {
+  margin-top: 10px;
+}
+.ciCase summary,
+.ciDetail summary,
+.ciDrawer summary {
+  cursor: pointer;
+  line-height: 1.6;
+}
+.ciGraph {
+  position: relative;
+  width: min(100%, 520px);
+  justify-self: center;
+  aspect-ratio: 420/294;
+  background: radial-gradient(
+    ellipse,
+    color-mix(in srgb, var(--accent) 13%, transparent),
+    transparent 70%
+  );
+}
+.ciGraph > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1.5;
+}
+.ciGraph path {
+  stroke: var(--accent);
+  opacity: 0.38;
+  stroke-dasharray: 4 6;
+}
+.ciGraph path.ciActive {
+  opacity: 1;
+  stroke-width: 2.5;
+}
+.ciCore,
+.ciGraph button {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 9%, transparent);
+}
+.ciCore {
+  top: 50%;
+  left: 50%;
+  width: 26%;
+  aspect-ratio: 1;
+  align-content: center;
+  gap: 4px;
+  background: var(--card);
+  border: 1px solid var(--accent);
+  font-size: clamp(12px, 1.4vw, 18px);
+}
+.ciGraph button {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 2px solid var(--line);
+  font-weight: 700;
+}
+.ciGraph button[data-dispute="true"]:after {
+  content: "!";
+  position: absolute;
+  right: -4px;
+  top: -4px;
+  background: #ffc467;
+  color: #301801;
+  border-radius: 50%;
+  width: 18px;
+  height: 18px;
+}
+.ciGraph button[aria-pressed="true"] {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+.ciTable,
+.ciTimeline {
+  overflow: auto;
+  max-height: 260px;
+}
+.ciTable table {
+  font-size: 13px;
+  width: 100%;
+  border-collapse: collapse;
+}
+.ciTable :is(td, th) {
+  color: var(--ink);
+  padding: 9px 6px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+}
+.ciTimeline div {
+  padding: 8px 12px;
+  border-left: 3px solid var(--line);
+  margin: 5px;
+}
+.ciTimeline div[data-vote="1"] {
+  border-color: var(--accent);
+}
+.ciTrack {
+  margin: 8px 0;
+  background: var(--line);
+  height: 6px;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.ciTrack i {
+  height: 100%;
+  display: block;
+  background: var(--accent);
+  transform-origin: left;
+}
+.ciSummary {
+  margin: 6px 0 14px;
+  display: flex;
+  justify-content: center;
+}
+@media (max-width: 920px) {
+  .ciSplit {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ciList {
+    display: flex;
+    scroll-snap-type: x mandatory;
+    overflow-x: auto;
+    padding-bottom: 10px;
+  }
+  .ciList button {
+    flex: 0 0 min(80%, 295px);
+    scroll-snap-align: start;
+  }
+  .ciStats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 480px) {
+  .ciGraph button {
+    width: 34px;
+    height: 34px;
+    min-height: 34px;
+  }
+  .ciTabs button {
+    padding: 6px 8px;
+  }
+  .ciCore svg {
+    width: 17px;
+    height: 17px;
+  }
+}
+@keyframes ciFlow {
+  to {
+    stroke-dashoffset: -40;
+  }
+}
+@keyframes ciEnter {
+  from {
+    opacity: 0.68;
+    translate: 0 6px;
+  }
+}
+@keyframes ciGrow {
+  from {
+    transform: scaleX(0);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-calm="true"]) .ciGraph path.ciActive {
+    animation: ciFlow 3s linear infinite;
+  }
+  html:not([data-calm="true"])
+    :is(
+      .ciPage,
+      .ciDetail,
+      .ciTimeline,
+      .ciWall,
+      .clusterPanel,
+      .ciDrawer[open] > .ciDetail
+    ) {
+    animation: ciEnter 0.35s ease-out;
+  }
+  html:not([data-calm="true"]) .ciTrack i {
+    animation: ciGrow 0.6s ease-out;
+    transition: width 0.65s;
+  }
+  html:not([data-calm="true"]) :is(.ciList, .ciGraph, .ciNodes) button {
+    transition:
+      background 0.24s,
+      border-color 0.24s,
+      box-shadow 0.24s;
+  }
+}

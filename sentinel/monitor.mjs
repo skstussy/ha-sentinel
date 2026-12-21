@@ -59,6 +59,12 @@ export function monitoring(
   (SELECT 1 FROM manual_verdicts m WHERE m.ip=r.ip AND m.provider=r.provider AND m.at=r.at)))
  SELECT ip,provider,at,ranked.data, c.data AS cached FROM ranked LEFT JOIN provider_cache c ON
  c.address=ip AND c.service=provider AND c.observed=at AND c.expires>? WHERE seq<=2`);
+  const ownership = q(`WITH owners AS (SELECT ip,provider,at,asn,org,
+    lag(asn) OVER w previous,lag(org) OVER w prior,
+    row_number() OVER (PARTITION BY ip,provider ORDER BY at DESC) n
+    FROM ownership WHERE at>=? AND at<=? WINDOW w AS (PARTITION BY ip,provider ORDER BY at))
+    SELECT * FROM owners WHERE n=1 AND previous IS NOT NULL AND
+    (asn<>previous OR (org<>'' AND prior<>'' AND lower(org)<>lower(prior)))`);
   const plans = q("SELECT * FROM review_deadlines");
   const pin = q("INSERT OR REPLACE INTO review_deadlines VALUES(?,?,?,?)");
   const forget = q("DELETE FROM review_deadlines WHERE ip=? AND provider=?");
@@ -147,13 +153,33 @@ export function monitoring(
     }
     for (const ip of Object.keys(threats))
       if (!sources.has(ip)) sources.set(ip, new Map());
+    const ownerChanges = new Set();
+    for (const row of ownership.all(now - c.retention * day, now)) {
+      if (!sources.has(row.ip)) continue;
+      const changed = row.asn !== row.previous;
+      if (changed) ownerChanges.add([row.ip, row.provider, row.at].join("/"));
+      updates.push({
+        ip: row.ip,
+        name: row.provider,
+        at: row.at,
+        label: changed ? "ASN" : "Organisation",
+        from: changed ? row.previous : row.prior,
+        to: changed ? row.asn : row.org,
+      });
+    }
     for (const [ip, src] of sources) {
       const latest = {},
         b = reviewed.get(ip),
         threat = threats[ip];
       for (const [name, [a, previous]] of src) {
         latest[name] = a;
-        updates.push(...changes(ip, name, a, previous));
+        updates.push(
+          ...changes(ip, name, a, previous).filter(
+            (v) =>
+              v.label !== "ASN" ||
+              !ownerChanges.has([ip, name, v.at].join("/")),
+          ),
+        );
       }
       for (const h of threat?.changes || [])
         if (!h.stale)
@@ -215,7 +241,12 @@ export function monitoring(
         const gate = limits[provider];
         if (gate?.disabled) continue;
         const job = attempts.get(ip + "/" + provider);
-        const interval = c["review" + tier] * hour;
+        // Refresh unsettled evidence as it goes stale, never more than daily.
+        const interval =
+          hour *
+          (!c.reviewAdaptive || tier === "Routine"
+            ? c["review" + tier]
+            : Math.min(c["review" + tier], Math.max(24, c.staleHours)));
         const key = ip + "/" + provider;
         const prior = pinned.get(key);
         pinned.delete(key);
@@ -423,6 +454,17 @@ export function monitoring(
     }
   }
   return {
+    priorities() {
+      const bans = reviews.state(),
+        view = feeds.snapshot(),
+        threats = {};
+      for (const b of bans.items)
+        if (b.review && b.eligible) threats[b.ip] = view.lookup(b.ip);
+      const { profiles } = snapshot(bans, threats);
+      return new Set(
+        Object.keys(profiles).filter((ip) => profiles[ip].tier !== "Routine"),
+      );
+    },
     tick,
     pause(value) {
       q("INSERT OR REPLACE INTO review_control VALUES(1,?)").run(Number(value));

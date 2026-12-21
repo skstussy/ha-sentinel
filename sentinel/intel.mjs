@@ -459,6 +459,14 @@ export function intelligence(
             if (p === "X4BNet" && k === "vpn" && v === false) continue;
             if (
               [
+                "detectionConfidence",
+                "deviceEstimate",
+                "subnetEstimate",
+                "loginReports",
+                "registrationReports",
+                "delisted",
+                "withdrawal",
+                "otherOperators",
                 "detectedFrom",
                 "detectedUntil",
                 "operatorServices",
@@ -505,6 +513,7 @@ export function intelligence(
   // Read only the same cache and expiry rules as real lookups. Never reserve quota here.
   run.preview = async (addresses, providers, date) => {
     const result = [];
+    const limits = budget.usage();
     for (const name of new Set(providers)) {
       let hits = 0,
         missing = false;
@@ -525,7 +534,7 @@ export function intelligence(
                 : address,
           );
       }
-      const gate = budget.usage()[name];
+      const gate = limits[name];
       result.push({
         name,
         hits,
@@ -540,5 +549,6 @@ export function intelligence(
     }
     return result;
   };
+  run.historical = lists.historical;
   return run;
 }

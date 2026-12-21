@@ -557,20 +557,34 @@ export function Command({
         </button>
       )}
       {wall ? (
-        <div className="commandScene" key={scene}>
-          {scene === 0 ? (
-            tiles[0]
-          ) : scene === 1 ? (
-            <>
-              {tiles[2]}
-              {tiles[3]}
-            </>
-          ) : (
-            <>
-              {tiles[4]}
-              {queue}
-            </>
-          )}
+        <div className="ciWall" key={scene}>
+          <div className="ciSummary">
+            <Radio size={16} />
+            <strong>Last 24 hours</strong> {recent.length} failures ·{" "}
+            {sources.size} sources ·{" "}
+            {recent.filter((e) => !e.status && e.score >= 60).length} high
+            priority open ·{" "}
+            {
+              Object.values(state.profiles || {}).filter((p) => p.disputed)
+                .length
+            }{" "}
+            current VPN disputes
+          </div>
+          <div className="commandScene">
+            {scene === 0 ? (
+              tiles[0]
+            ) : scene === 1 ? (
+              <>
+                {tiles[2]}
+                {tiles[3]}
+              </>
+            ) : (
+              <>
+                {tiles[4]}
+                {queue}
+              </>
+            )}
+          </div>
         </div>
       ) : (
         <Layout p={mapProps.p} update={mapProps.updateDevice}>

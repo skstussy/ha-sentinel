@@ -418,3 +418,186 @@ export function decisionClues(state, ip, rows, ban, facts) {
       devices.some((d) => d.agent) && near.some((e) => e.agent) && !linked,
   };
 }
+
+// Same-provider repeats measure persistence. Only compare providers in the
+// same freshness window and require a new reading from both sides to resolve.
+export function compareVPN(series, now, days, hours = 72) {
+  const byName = new Map(),
+    latest = new Map(),
+    seen = new Set();
+  let conflict,
+    resolved = 0;
+  for (const r of series
+    .filter(
+      (r) =>
+        typeof r.vpn === "boolean" &&
+        r.at > 0 &&
+        r.at >= now - days * day &&
+        r.at <= now,
+    )
+    .sort((a, b) => a.at - b.at)) {
+    const k = r.name + "/" + r.at;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    if (!byName.has(r.name))
+      byName.set(r.name, {
+        name: r.name,
+        yes: 0,
+        no: 0,
+        neutral: 0,
+        changes: 0,
+        points: [],
+      });
+    const item = byName.get(r.name);
+    const vote = r.vpn ? 1 : r.name === "X4BNet" ? 0 : -1;
+    item[vote > 0 ? "yes" : vote < 0 ? "no" : "neutral"]++;
+    if (item.points.length && item.points.at(-1).vote !== vote) item.changes++;
+    item.points.push({ at: r.at, vote });
+    latest.set(r.name, { vote, at: r.at });
+    const active = [...latest].filter(
+      ([name, x]) =>
+        x.vote &&
+        r.at - x.at <=
+          Math.min(hours, name === "X4BNet" ? 24 : hours) * 3600000,
+    );
+    if (new Set(active.map(([, x]) => x.vote)).size > 1) {
+      // Preserve the baseline for this disagreement. The first provider to
+      // refresh may still disagree with a peer whose new check is pending.
+      conflict ??= new Map();
+      for (const [name, vote] of active)
+        if (!conflict.has(name)) conflict.set(name, vote);
+      resolved = 0;
+    } else if (
+      conflict &&
+      [...conflict].every(([name, x]) =>
+        active.some(([n, y]) => name === n && y.at > x.at),
+      )
+    ) {
+      resolved = r.at;
+      conflict = null;
+    }
+  }
+  return {
+    providers: [...byName.values()],
+    checks: seen.size,
+    resolved,
+    unresolved: !!conflict,
+  };
+}
+
+export function campaignGroups(state, days = 0) {
+  const groups = new Map(),
+    changed = new Set((state.updates || []).map((u) => u.ip));
+  const rows = [...state.all, ...banRecords(state.bans)];
+  for (const [index, e] of rows.entries()) {
+    if (!e.ip || (days && (!e.time || e.time < state.now - days * day)))
+      continue;
+    const p = state.profiles?.[e.ip],
+      net = prefix(e.ip),
+      asn = e.asn || p?.asn,
+      org = String(e.org || e.isp || p?.org || "").trim();
+    for (const key of new Set([
+      net !== "Unknown" && net,
+      asn && "AS" + asn,
+      org && !/^(unknown|n\/a|none)$/i.test(org) && org,
+    ])) {
+      if (!key) continue;
+      if (!groups.has(key))
+        groups.set(key, { key, ips: new Set(), rows: [], indices: [] });
+      const group = groups.get(key);
+      group.ips.add(e.ip);
+      group.rows.push(e);
+      group.indices.push(index);
+    }
+  }
+  const unique = new Map();
+  for (const g of groups.values()) {
+    if (g.ips.size < 2) continue;
+    const ips = [...g.ips].sort(),
+      id = g.indices.join(","),
+      previous = unique.get(id);
+    if (previous && previous.count === g.rows.length) {
+      previous.links.push(g.key);
+      continue;
+    }
+    const clues = new Map(),
+      countries = new Set(),
+      dates = new Set();
+    function add(label, ip) {
+      if (!clues.has(label)) clues.set(label, new Set());
+      clues.get(label).add(ip);
+    }
+    let last = 0,
+      prior,
+      bursts = 0,
+      attempts = 0,
+      first = Infinity,
+      undated = 0;
+    for (const r of g.rows.sort((a, b) => a.time - b.time)) {
+      if (r.cc) countries.add(r.cc);
+      if (!r.ban) {
+        attempts++;
+        if (r.method && r.method !== "Unknown")
+          add("Method · " + r.method, r.ip);
+        const family = String(r.agent || "").match(
+          /Firefox|Chrome|Safari|curl|python[- ]requests|Home Assistant|Edge|okhttp/i,
+        )?.[0];
+        if (family) add("Client · " + family.toLowerCase(), r.ip);
+      }
+      if (!r.time) {
+        undated++;
+        continue;
+      }
+      if (last && prior !== r.ip && r.time - last <= 10 * 60000) bursts++;
+      first = Math.min(first, r.time);
+      last = r.time;
+      prior = r.ip;
+      dates.add(Math.floor(last / day));
+    }
+    let disputes = 0,
+      changes = 0,
+      high = 0;
+    for (const ip of ips) {
+      if (changed.has(ip)) changes++;
+      if (state.profiles?.[ip]?.disputed) disputes++;
+      if (state.profiles?.[ip]?.tier === "High") high++;
+      for (const h of state.threats?.[ip]?.hits || [])
+        if (!h.stale && h.feed !== "Commercial") add("List · " + h.feed, ip);
+    }
+    const common = [...clues]
+      .filter(([, set]) => set.size > 1)
+      .map(([label, set]) => label + " (" + set.size + ")");
+    unique.set(id, {
+      key: g.key,
+      links: [g.key],
+      ips,
+      attempts,
+      count: g.rows.length,
+      first: last ? first : 0,
+      last,
+      undated,
+      bursts,
+      common,
+      countries: [...countries],
+      days: dates.size,
+      disputes,
+      changes,
+      high,
+      strength:
+        bursts && common.length
+          ? "Timing and shared signals"
+          : bursts
+            ? "Timing overlap"
+            : common.length
+              ? "Shared signals"
+              : "Network only",
+    });
+  }
+  return [...unique.values()].sort(
+    (a, b) =>
+      b.high - a.high ||
+      b.disputes - a.disputes ||
+      b.bursts - a.bursts ||
+      b.last - a.last,
+  );
+}

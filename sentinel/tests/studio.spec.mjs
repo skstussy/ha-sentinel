@@ -1,5 +1,8 @@
 import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "wait" });
+});
 test.beforeEach(async ({ page: p }) => {
   p.on("pageerror", (e) => {
     throw e;
@@ -141,8 +144,8 @@ test("installed versions are honest about missing, stale or mismatched signals",
   await expect(p.getByText("Snapshots disabled")).toBeVisible();
   for (const [version, age, expected] of [
     ["1.9.0", 0, "Version mismatch"],
-    ["2.0.9", 180000, "No recent version signal"],
-    ["2.0.9", 0, "Versions match"],
+    ["2.1.0", 180000, "No recent version signal"],
+    ["2.1.0", 0, "Versions match"],
   ]) {
     await p.route("**/api/state?*", async (route) => {
       const response = await route.fetch(),
@@ -277,4 +280,67 @@ test("linked sources support keyboard navigation, narrow viewports and reduced m
     await p.evaluate(() => document.documentElement.scrollWidth - innerWidth),
   ).toBeLessThanOrEqual(1);
   await graph.getByText("Open linked case").click();
+});
+
+test("campaign groups protect identifiers, navigate to dossiers and replay on mobile", async ({
+  page: p,
+}) => {
+  await nav(p, "Campaign Intelligence");
+  await expect(p.locator(".ciGraph")).toBeVisible();
+  const node = p.locator(".ciGraph button").nth(1);
+  const ip = await node.getAttribute("title");
+  expect(
+    (await p.locator(".ciGraph>svg").boundingBox()).height,
+  ).toBeGreaterThan(150);
+  await node.click();
+  await expect(p.locator(".ciFocus .ciDetail")).toContainText(ip);
+  await p.getByTitle("Screenshot privacy").click();
+  await expect(p.locator(".ciGraph")).toHaveCount(0);
+  await expect(p.locator("body")).not.toContainText(ip);
+  await p.getByTitle("Screenshot privacy").click();
+  await p
+    .getByRole("button", { name: "Open investigation", exact: true })
+    .click();
+  await expect(p.locator(".ciCase")).toBeVisible();
+  await p.locator(".ciCase").getByText("90 days", { exact: true }).click();
+  await p.locator(".ciCase summary").first().click();
+  await p.evaluate(() =>
+    Object.defineProperty(globalThis, "LanguageModel", {
+      value: undefined,
+      configurable: true,
+    }),
+  );
+  await p.getByText("Summarise on device", { exact: true }).click();
+  await expect(p.locator(".ciCase")).toContainText("No ready on-device model");
+  await p.evaluate(() =>
+    Object.defineProperty(globalThis, "LanguageModel", {
+      configurable: true,
+      value: {
+        availability: async () => "available",
+        create: async () => ({
+          prompt: async (input) => {
+            globalThis.testPrompt = input;
+            return "Fixture summary";
+          },
+          destroy() {},
+        }),
+      },
+    }),
+  );
+  await p.getByText("Summarise on device", { exact: true }).click();
+  await expect(p.locator(".ciCase")).toContainText("Fixture summary");
+  expect(await p.evaluate(() => globalThis.testPrompt)).not.toContain(ip);
+  await p.getByRole("button", { name: "Explore campaigns" }).click();
+  await p.setViewportSize({ width: 360, height: 800 });
+  await p.emulateMedia({ reducedMotion: "reduce" });
+  await expect(p.locator(".ciGraph .ciActive")).toHaveCSS(
+    "animation-name",
+    "none",
+  );
+  expect(
+    await p.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+  ).toBeLessThanOrEqual(1);
+  await p.getByRole("button", { name: "Replay group" }).click();
+  await expect(p.locator(".replay .ciSummary")).toContainText("Campaign");
+  await expect(p.locator(".replayFocus")).toBeVisible();
 });

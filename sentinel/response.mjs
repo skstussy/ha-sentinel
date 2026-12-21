@@ -183,7 +183,9 @@ export function responseGuard(db) {
       e.score >= c.autoScore &&
       evidence?.abuse >= 90 &&
       evidence.at <= now &&
-      now - evidence.at < Math.min(c.cacheHours, 24) * 3600000 &&
+      now - evidence.at <
+        Math.min(c.cacheHours, c.providerHours?.AbuseIPDB ?? 24, 24) *
+          3600000 &&
       e.time <= now &&
       now - e.time < 600000
     ))

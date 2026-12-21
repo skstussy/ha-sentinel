@@ -383,3 +383,32 @@ test("older overdue work outranks new high priority and pinned deadlines survive
   assert.equal(pinned, now + f.c.reviewHigh * 3600000);
   svc.stop();
 });
+
+test("adaptive reviews are opt-in and ownership comparisons stay within one provider", (t) => {
+  const f = rig(t),
+    at = Date.now() - 5000;
+  f.c.osintMode = "active";
+  f.c.staleHours = 30;
+  f.c.reviewHigh = 96;
+  f.save();
+  f.items[0].review = {
+    "ipapi.is": { evidence: { at, vpn: true } },
+    AbuseIPDB: { evidence: { at, abuse: 88 } },
+  };
+  const svc = f.restart(),
+    read = () => svc.dashboard({ all: [] }, f.reviews.state(), { threats: {} });
+  assert.equal(read().profiles[ip].next, at + 96 * 3600000);
+  f.c.reviewAdaptive = true;
+  f.save();
+  assert.equal(read().profiles[ip].next, at + 30 * 3600000);
+  assert.ok(svc.priorities().has(ip));
+  f.store.remember(ip, {
+    IPinfo: { asn: 64500, at },
+    GeoLite2: { asn: 64501, at: at + 1 },
+  });
+  assert.equal(read().updates.length, 0);
+  f.store.remember(ip, { IPinfo: { asn: 64502, at: at + 2 } });
+  assert.equal(read().updates[0].from, 64500);
+  assert.equal(read().updates[0].to, 64502);
+  svc.stop();
+});

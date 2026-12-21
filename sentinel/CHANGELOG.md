@@ -1,3 +1,12 @@
+# 2.1.0
+
+- Explore Campaign Intelligence from the sidebar or Command Center. Compare related networks across days, select sources in the interactive graph and replay dated activity. Phone layouts support swiping. Privacy mode hides group details.
+- Compare VPN observations over 7, 30 or 90 days. Private tunnel candidates need multiple current signals. Provider disagreement stays visible. Review additional ProxyCheck context, ownership changes and historical X4BNet coverage as snapshots accumulate.
+- Read an investigation brief before acting. Optional browser summaries use only counts and flags with a ready local model. Home Assistant remains the default theme and Midnight Sentinel remains selectable.
+- Estimate ban imports locally, set shorter provider cache lifetimes and optionally adapt review intervals to freshness. Pending IP Tools batches and ban reviews resume after restart when eligible. Historical Tor checks prioritise high-risk and disputed months. Existing quotas, cooldowns and service selections remain in effect.
+
+Back up first. Update the monitoring app under Settings → Apps and the companion separately in HACS. Restart Home Assistant after the companion update. Verify both versions under System Health.
+
 # 2.0.9
 
 - Review new failures in Response Centre. Group by address, investigate individual events and record decisions without granting access. Optional temporary proxy blocks require explicit confirmation, protected networks and repeated failures with strong current evidence.

@@ -311,8 +311,8 @@ function Bulk({ state, api, onQueue, busy }) {
       <div className="stack2">
         <small>
           Choose up to 24 retained sources. Cached results count once. The queue
-          waits for provider limits and stops on app restart. No login events
-          are created.
+          waits for provider limits and resumes eligible work after restart. No
+          login events are created.
         </small>
         <div className="tools2">
           <button
