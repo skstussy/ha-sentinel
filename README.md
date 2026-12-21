@@ -23,10 +23,14 @@ All screenshots use isolated simulated data. [Mobile](docs/mobile.png) · [Inter
 
 ![Midnight Sentinel with a local map and simulated alerts](docs/midnight.png)
 
-## Upgrading to 2.0.8
+## Upgrading to 2.0.9
 
 Back up Sentinel first. In Home Assistant, update **HA Sentinel** under **Settings → Apps** and update the companion separately in HACS. Restart Home Assistant after the HACS change. Open **System Health** in Sentinel to check both versions. Companion snapshots must be enabled for the version check. Recent version mismatches appear across the dashboard. Stale signals stay unconfirmed.
 
+- **[Response Centre](sentinel/DOCS.md#response-centre)** groups pending failures by source. Investigate an event, flag a false positive or record a legitimate device without changing access. Automatic temporary proxy blocks are optional under **Detection Rules**. Read the [safeguards](sentinel/DOCS.md#optional-temporary-proxy-blocks) before enabling them.
+- **Investigation Centre → Network relationships** links cases across time by network and shows changes in recorded attribution. VPN evidence explains freshness, shared lists and remaining uncertainty.
+- **Reports → Weekly security intelligence** compares new and recurring sources, provider activity, cache reuse and changes in reputation. Download a redacted PDF from the same screen.
+- **Settings → Historical Tor checks** can fetch monthly public indexes for local comparison. **Notifications** can verify log delivery after a reconnection. Both options start off. GeoLite2 keeps its daily deadline across restarts.
 - **Providers** shows seven days of outcomes, quota usage, cache reuse and recovery guidance. Repeated service failures activate a persistent pause. Existing budgets and settings carry over.
 - **ExoneraTor** uses Tor’s public historical example for testing and allows up to 12 seconds. For an optional [local comparison](sentinel/DOCS.md#historical-tor-archives), open **Investigation Centre → Historical Tor exit archive**. Only the month is sent when downloading. Missing records are inconclusive.
 - **Case files → Organize cases** lets you pin, tag and set reminders in bulk. Compare historical and current observations and check possible device connections. Drafts stay in this tab until reload.
@@ -45,7 +49,7 @@ Back up Sentinel first. In Home Assistant, update **HA Sentinel** under **Settin
 
 ## In-app help
 
-Choose **Help** beside the page title to search explanations or browse six topics. **Explain VPN results** compares provider answers with range misses. In **System Health**, the cache summary counts successful checks since startup. The scheduling panel explains when the next automatic review can run. Help searches stay in the browser. Close the panel with the close button or Escape to resume your work.
+Choose **Help** beside the page title to search explanations or browse the topics. **Explain VPN results** compares provider answers with range misses. In **System Health**, the cache summary counts successful checks since startup. The scheduling panel explains when the next automatic review can run. Help searches stay in the browser. Close the panel with the close button or Escape to resume your work.
 
 ## VPN evidence and scheduled reviews
 
@@ -76,7 +80,7 @@ New providers start disabled. Existing settings and reviews survive the upgrade.
 
 Enter optional `proxycheck` and `ipapi_is` keys under **Settings → Apps → HA Sentinel → Configuration**, save and restart Sentinel. Each enabled online lookup sends the public IP to that service. ExoneraTor also receives the chosen date and runs only on request. **Settings → Request limits** controls rolling quotas and cache lifetimes. See [network privacy](sentinel/DOCS.md#network-privacy) for details.
 
-Open a source in **Command Center**, **Investigation Centre** or **Historical replay** and expand its anonymity summary to compare provider votes. IP Tools checks appear separately from the original evidence. A flag describes an address and cannot identify the person who used it. No new permission or automatic blocking is involved.
+Open a source in **Command Center**, **Investigation Centre** or **Historical replay** and expand its anonymity summary to compare provider votes. IP Tools checks appear separately from the original evidence. A flag describes an address and cannot identify the person who used it. These flags alone cannot trigger a block.
 
 ## IP Tools
 

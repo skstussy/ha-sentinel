@@ -866,7 +866,9 @@ export function World({
                             strokeLinecap="round"
                             strokeDasharray={j ? "10 90" : "16 84"}
                             opacity={opacity}
-                            className="trail evTail"
+                            className={
+                              "trail evTail" + (e.score >= 80 ? " rxHot" : "")
+                            }
                             style={{
                               animationDelay: -i * 0.57 + "s",
                               animationDuration:
@@ -1010,6 +1012,15 @@ export function World({
                       fill={color}
                       stroke="none"
                       opacity={heatTime - e.time < 3600000 ? 0.28 : 0.08}
+                      pointerEvents="none"
+                    />
+                  )}
+                  {e.score >= 80 && !calm && !p.eco && (
+                    <circle
+                      className="rxRing"
+                      r={radius + 5}
+                      fill="none"
+                      stroke={color}
                       pointerEvents="none"
                     />
                   )}

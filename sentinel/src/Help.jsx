@@ -15,6 +15,30 @@ import {
 
 // Help is local and static. Search never sends a query or reads the case under review.
 const topics = {
+  response: [
+    ShieldCheck,
+    "Response",
+    "Review before acting",
+    "Choose an event. Open its case, compare client activity and record your reason.",
+    [
+      [
+        "What does a decision change?",
+        "Review marks this event reviewed. False positive resolves the case. Legitimate records your device decision. Both dismiss just this event. Use Blocklist separately for access changes.",
+      ],
+      [
+        "What can be blocked?",
+        "Temporary automatic blocking is off by default. Detection Rules explains its requirements. Only a configured reverse proxy can enforce this policy.",
+      ],
+      [
+        "How do I check Tor history?",
+        "Enable automatic month downloads in Settings or check a date inside a case. Unknown means coverage is missing. A match describes an address on a date, never a person.",
+      ],
+      [
+        "What does recurring mean?",
+        "Reports count a source as recurring when it was seen before the selected week in retained history. Expired history can affect this comparison.",
+      ],
+    ],
+  ],
   activity: [
     ShieldCheck,
     "Activity",
@@ -217,6 +241,8 @@ const topics = {
   ],
 };
 const start = {
+  "Response Centre": "response",
+  Reports: "response",
   "Attack Map": "replay",
   "Investigation Centre": "vpn",
   "IP Tools": "vpn",

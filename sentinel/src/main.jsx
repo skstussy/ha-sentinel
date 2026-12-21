@@ -69,7 +69,8 @@ import "./workbench.css";
 import "./revision.css";
 import { Providers, VersionNotice } from "./Revision.jsx";
 import { Onboarding, ProviderTests } from "./Workbench";
-import { Centre } from "./Centre";
+import { ResponseCentre, ThreatToast, Weekly } from "./Response";
+import { Centre, downloadPdf } from "./Centre";
 import { IPTools } from "./IPTools";
 import { FeedSettings } from "./Threats";
 import { Health as SystemHealth } from "./Studio";
@@ -110,6 +111,7 @@ const pages = [
   "System Health",
   "IP Tools",
   "Providers",
+  "Response Centre",
 ];
 const icons = [
   LayoutDashboard,
@@ -129,6 +131,7 @@ const icons = [
   Activity,
   Telescope,
   Activity,
+  ShieldBan,
 ];
 const date = (t) =>
   new Date(t).toLocaleString("en-GB", {
@@ -297,7 +300,9 @@ function App() {
                     ? "Ban investigation started"
                     : action === "cancel-import"
                       ? "Ban investigation stopped"
-                      : "Saved · " + action,
+                      : action === "respond"
+                        ? "Decision saved"
+                        : "Saved · " + action,
       );
       return true;
     } catch (e) {
@@ -458,7 +463,7 @@ function App() {
           </button>
         </div>
         <nav>
-          {[0, 12, 1, 2, 3, 10, 13, 4, 15, 5, 6, 7, 8, 11, 14, 16, 9].map(
+          {[0, 12, 1, 2, 3, 10, 17, 13, 4, 15, 5, 6, 7, 8, 11, 14, 16, 9].map(
             (i) => {
               const p = pages[i];
               let Icon = icons[i];
@@ -643,6 +648,16 @@ function App() {
           </p>
         )}
         {!wall && page !== 14 && <VersionNotice state={state} go={go} />}
+        <ThreatToast
+          {...{ state, go }}
+          hidden={wall || p.mask || p.privacy || demo}
+        />
+        {page === 17 && (
+          <ResponseCentre
+            {...{ state, go, open, action, ask }}
+            masked={p.mask || p.privacy || wall}
+          />
+        )}
         {page === 16 && <Providers {...{ state, go, action }} />}
         {page === 0 && (
           <>
@@ -898,6 +913,7 @@ function App() {
             }}
           />
         )}
+        {page === 8 && <Weekly api={api} download={downloadPdf} />}
         {page === 8 && (
           <Briefing
             state={state}
@@ -1684,15 +1700,76 @@ function SettingsForm({ page, config, health, demo, action, usage }) {
           )
         ) {
           busy(true);
-          action("settings", { config: c }).then((saved) => {
-            if (saved) set(null);
+          if (
+            c.autoBlock &&
+            !window.confirm(
+              "Allow temporary proxy blocks on repeated new Home Assistant failures with strong AbuseIPDB evidence? Verify protected networks and administrator access first.",
+            )
+          ) {
             busy(false);
-          });
+            return;
+          }
+          action("settings", { config: c, confirmed: c.autoBlock }).then(
+            (saved) => {
+              if (saved) set(null);
+              busy(false);
+            },
+          );
         }
       }}
     >
       {page === 6 ? (
         <>
+          <h2>Response rules</h2>
+          <section className="revInset">
+            <p>
+              Only new Home Assistant log events qualify. Requires an active
+              proxy check within five minutes, protected networks and active
+              AbuseIPDB confidence of at least 90%. Registered devices, trusted
+              sources and cases marked legitimate or resolved are protected. No
+              changes to Home Assistant bans.
+            </p>
+            {health.enforcement || c.autoBlock ? (
+              field(
+                "autoBlock",
+                "Allow automatic temporary proxy blocks",
+                "checkbox",
+              )
+            ) : (
+              <small>
+                Configure the proxy key and protected networks before enabling
+                automatic blocks.
+              </small>
+            )}
+            {c.autoBlock && (
+              <>
+                {field(
+                  "autoFailures",
+                  "Failures in ten minutes",
+                  "number",
+                  3,
+                  100,
+                )}
+                {field(
+                  "autoScore",
+                  "Minimum response score",
+                  "number",
+                  80,
+                  100,
+                )}
+                <label>
+                  Temporary block duration
+                  <select
+                    value={c.autoMinutes}
+                    onChange={(e) => change("autoMinutes", +e.target.value)}
+                  >
+                    <option value="15">15 minutes</option>
+                    <option value="60">1 hour</option>
+                  </select>
+                </label>
+              </>
+            )}
+          </section>
           <h2>Detection thresholds</h2>
           <p>
             Each failure starts at 10. Enabled rules add points up to 100.
@@ -1817,6 +1894,11 @@ function SettingsForm({ page, config, health, demo, action, usage }) {
             "Escalate critical alerts during cooldown and quiet hours",
             "checkbox",
           )}
+          {field(
+            "verifyReconnect",
+            "Verify forwarding after reconnect · diagnostic warning every 15 minutes at most",
+            "checkbox",
+          )}
           {field("serviceAlerts", "Connection interruption alerts", "checkbox")}
           {field("expiryAlerts", "Temporary block expiry alerts", "checkbox")}
           {field("daily", "Daily summary", "checkbox")}
@@ -1878,6 +1960,18 @@ function SettingsForm({ page, config, health, demo, action, usage }) {
           <p>
             Configure a separate backup key on the server for automatic daily
             backups.
+          </p>
+          <h3>Historical Tor checks</h3>
+          {field(
+            "archiveAuto",
+            "Automatically check retained sources against Tor archives",
+            "checkbox",
+          )}
+          <p>
+            Downloads public month files only, within CollecTor limits. Compares
+            eligible events and reviewed bans locally from two UTC days ago or
+            earlier. Uses up to six months and never sends case addresses to
+            ExoneraTor.
           </p>
           <h3>Approximate destination</h3>
           {field("radius", "Privacy grid (km)", "number", 0, 500)}

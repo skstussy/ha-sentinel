@@ -435,6 +435,7 @@ test("HA WebSocket handshake, reconnect, warnings, native bans, six sensors and 
         mobile: "mobile_app_test",
         dashboard: "/sentinel/",
         expiryAlerts: true,
+        verifyReconnect: true,
         serviceAlerts: true,
       },
     },
@@ -479,7 +480,7 @@ test("HA WebSocket handshake, reconnect, warnings, native bans, six sensors and 
         send({
           id: m.id,
           type: "event",
-          event: { event_type: m.event_type, data: { version: "2.0.8" } },
+          event: { event_type: m.event_type, data: { version: "2.0.9" } },
         });
       }
       if (m.event_type === "system_log_event") {
@@ -525,14 +526,34 @@ test("HA WebSocket handshake, reconnect, warnings, native bans, six sensors and 
     const response = await listenForTest();
     const updated = await response.json();
     assert.equal(updated.policy[0].status, "native");
-    assert.equal(updated.health.companionVersion, "2.0.8");
+    assert.equal(updated.health.companionVersion, "2.0.9");
     assert.ok(updated.health.companionSeen > 0);
     assert.equal(updated.health.logCheck, "Verified");
     assert.equal(backend.store.source(source).length, 2);
+    backend.store.db.exec(
+      "UPDATE schedule SET last=last-61000 WHERE name='log-test'",
+    );
     for (const peer of socket.clients) peer.close();
     for (let i = 0; i < 180 && backend.store.source(source).length < 4; i++)
       await sleep(100);
     assert.equal(connections, 2);
+    for (
+      let i = 0;
+      i < 50 &&
+      requests.filter((r) => r.endsWith("/system_log/write")).length < 2;
+      i++
+    )
+      await sleep(30);
+    assert.equal(
+      requests.filter((r) => r.endsWith("/system_log/write")).length,
+      2,
+    );
+    assert.equal(
+      backend.store.db
+        .prepare("SELECT status FROM stream_log ORDER BY rowid DESC LIMIT 1")
+        .get().status,
+      "Recovered",
+    );
     assert.equal(backend.store.source(source).length, 4);
   } finally {
     backend.close();

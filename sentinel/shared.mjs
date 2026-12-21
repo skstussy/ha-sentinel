@@ -440,6 +440,12 @@ export const defaults = {
   destination: true,
   lat: 51,
   lon: 5,
+  archiveAuto: false,
+  verifyReconnect: false,
+  autoBlock: false,
+  autoFailures: 5,
+  autoScore: 90,
+  autoMinutes: 15,
   retention: 90,
   osintMode: "passive",
   proxyMinutes: 15,
@@ -601,9 +607,70 @@ export function vpnProfile(
     label,
     reason,
     disputed,
+    assessment: weighSignals(rows, observations, now, hours),
     families,
     rows,
     positive: yes.length,
     negative: no.length,
   };
+}
+
+// Weigh the strongest current observation per evidence family. A range
+// and a server inventory can describe the same infrastructure.
+function weighSignals(rows, observations, now, hours) {
+  const votes = new Map();
+  for (const r of rows) {
+    if (!r.vote || r.stale || !(r.at > 0 && r.at <= now + 60000)) continue;
+    const age = (now - r.at) / 3600000;
+    if (age > hours) continue;
+    const family = r.infra ? "inventory" : r.name;
+    const points =
+      (r.recent ? 4 : r.infra ? 1 : 2) * (age > hours / 2 ? 0.5 : 1) * r.vote;
+    if (Math.abs(points) > Math.abs(votes.get(family) || 0))
+      votes.set(family, points);
+  }
+  const fresh = Object.values(observations).filter(
+    (o) => o?.at > 0 && o.at <= now + 60000 && now - o.at <= hours * 3600000,
+  );
+  const yes = [...votes.values()].reduce((n, x) => n + Math.max(x, 0), 0),
+    no = [...votes.values()].reduce((n, x) => n + Math.max(-x, 0), 0);
+  const residential = fresh.some((o) => o.residentialProxy === true),
+    hosting = fresh.some((o) => o.cloud === true);
+  const commercial = rows.some(
+    (r) =>
+      !r.stale &&
+      r.vote > 0 &&
+      r.service &&
+      r.at > 0 &&
+      now - r.at <= hours * 3600000 &&
+      r.at <= now + 60000,
+  );
+  const kind = residential
+    ? "Residential proxy signal"
+    : commercial
+      ? "Commercial VPN network"
+      : votes.has("inventory")
+        ? "VPN infrastructure"
+        : yes && hosting
+          ? "Possible private tunnel"
+          : hosting
+            ? "Hosting network"
+            : yes
+              ? "VPN signal"
+              : "No current network classification";
+  const balance =
+    yes && no
+      ? yes - no >= 2
+        ? "Leans toward VPN"
+        : no - yes >= 2
+          ? "Leans against VPN"
+          : "Unresolved conflict"
+      : yes >= 4
+        ? "Strong VPN evidence"
+        : yes
+          ? "Limited VPN evidence"
+          : no
+            ? "Negative checks only"
+            : "Insufficient evidence";
+  return { kind, balance, yes, no };
 }

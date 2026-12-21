@@ -1,3 +1,13 @@
+# 2.0.9
+
+- Review new failures in Response Centre. Group by address, investigate individual events and record decisions without granting access. Optional temporary proxy blocks require explicit confirmation, protected networks and repeated failures with strong current evidence.
+- Explore linked sources and dated network changes in Investigation Centre. VPN assessments weigh freshness, detection method and overlapping infrastructure lists. Conflicts remain visible.
+- Compare weekly intelligence and download a redacted PDF. Command Center adds a threat gauge, and the map, timelines and provider views add motion with reduced-motion support. Home Assistant remains the default theme. Midnight Sentinel remains selectable.
+- Read both Tor archive filename formats. Optional background downloads share monthly indexes, quotas and cooldowns. ExoneraTor remains manual. GeoLite2 keeps its daily schedule across restarts.
+- Inspect stream uptime and reconnect history in System Health. Optionally verify forwarding on recovery.
+
+Back up first. Update the app under Settings → Apps and the companion in HACS. Restart Home Assistant for the companion. Confirm both versions in System Health. New automation is off by default.
+
 # 2.0.8
 
 - ExoneraTor tests a public relay example with a 12-second timeout. Database errors, incomplete answers and timeouts stay unknown. Optional Tor CollecTor monthly archives enable local exit comparisons without sending the investigated address.

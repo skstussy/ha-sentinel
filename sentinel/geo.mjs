@@ -78,6 +78,7 @@ export async function geoDatabases(
   health,
   fetcher = fetch,
   budget = requestBudget(),
+  db,
 ) {
   const root = join(
     env.SUPERVISOR_TOKEN ? "/data" : env.DATA_DIR || "./data",
@@ -285,9 +286,32 @@ export async function geoDatabases(
       return e.name === "TimeoutError" ? "Timed out" : "Unavailable";
     }
   }
-  const timer = setInterval(check, day);
-  timer.unref();
-  if (automatic) void check();
+  db?.exec(
+    "CREATE TABLE IF NOT EXISTS geo_schedule(id INTEGER PRIMARY KEY,checked INTEGER)",
+  );
+  let timer;
+  function schedule() {
+    if (stopped) return;
+    const now = Date.now();
+    const last =
+      db?.prepare("SELECT checked FROM geo_schedule WHERE id=1").get()
+        ?.checked || 0;
+    let next = last + day;
+    if (!automatic || next <= now) {
+      if (automatic)
+        db?.prepare("REPLACE INTO geo_schedule VALUES(1,?)").run(now);
+      void check();
+      next = now + day;
+    }
+    if (automatic) health["Next database check"] = new Date(next).toISOString();
+    timer = setTimeout(schedule, Math.max(1000, Math.min(day, next - now)));
+    timer.unref();
+  }
+  if (automatic) schedule();
+  else {
+    timer = setInterval(check, day);
+    timer.unref();
+  }
   return {
     check,
     testAccess() {

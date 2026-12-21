@@ -1,6 +1,6 @@
 // No payloads, keys, user names or addresses in lookup counters or job history.
 export function activity(db) {
-  db.exec(`CREATE TABLE IF NOT EXISTS lookup_totals(service TEXT PRIMARY KEY,hits INTEGER,fresh INTEGER,failed INTEGER,elapsed INTEGER,lastOk INTEGER);
+  db.exec(`CREATE TABLE IF NOT EXISTS cache_hours(hour INTEGER PRIMARY KEY,hits INTEGER); CREATE TABLE IF NOT EXISTS lookup_totals(service TEXT PRIMARY KEY,hits INTEGER,fresh INTEGER,failed INTEGER,elapsed INTEGER,lastOk INTEGER);
  CREATE TABLE IF NOT EXISTS run_log(id TEXT PRIMARY KEY,batch TEXT,started INTEGER,finished INTEGER,phase TEXT,total INTEGER,done INTEGER,hits INTEGER,fresh INTEGER);
  CREATE INDEX IF NOT EXISTS run_log_date ON run_log(started);
  CREATE TABLE IF NOT EXISTS listing_log(ip TEXT,source TEXT,at INTEGER,score INTEGER,PRIMARY KEY(ip,source,at));`);
@@ -32,6 +32,10 @@ export function activity(db) {
       if (!db.isOpen || !["success", "cache", "failed"].includes(category))
         return;
       const fresh = category === "success";
+      if (category === "cache")
+        q(
+          "INSERT INTO cache_hours VALUES(?,1) ON CONFLICT(hour) DO UPDATE SET hits=hits+1",
+        ).run(Math.floor(at / 3600000));
       result.run(
         name,
         Number(category === "cache"),
@@ -62,6 +66,9 @@ export function activity(db) {
       };
     },
     purge(cutoff) {
+      q("DELETE FROM cache_hours WHERE hour<?").run(
+        Math.floor(cutoff / 3600000),
+      );
       trim.run(cutoff);
       prune.run(cutoff);
     },

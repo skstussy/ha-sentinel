@@ -247,6 +247,7 @@ export function Registry({ state, action, address, watch = false }) {
     </section>
   );
 }
+import { Relationships } from "./Response";
 function pdf(file) {
   // Only fixed labels, numeric aggregates and validated stages. No page URL or user text.
   const lines = [
@@ -270,6 +271,9 @@ function pdf(file) {
       ),
     "Source details, notes and attachments withheld.",
   ];
+  downloadPdf(lines, "case");
+}
+export function downloadPdf(lines, kind) {
   const body =
     "BT /F1 14 Tf 52 770 Td 26 TL " +
     lines
@@ -296,7 +300,7 @@ function pdf(file) {
     "\n%%EOF\n";
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([doc], { type: "application/pdf" }));
-  a.download = "sentinel-case-redacted.pdf";
+  a.download = "sentinel-" + kind + "-redacted.pdf";
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
@@ -389,6 +393,7 @@ function Trend({ series, field, title }) {
           fill="none"
         />
         <polyline
+          className="rxTrace"
           points={points.map((p) => p.join(",")).join(" ")}
           pathLength="1"
           stroke="currentColor"
@@ -565,6 +570,7 @@ function Dossier({ drafts, ip, state, action, api, go, select }) {
         </span>
       </div>
       <CaseContext {...{ state, ip, rows, facts, ban, api }} />
+      <Relationships {...{ ip, state, rows, ban, select, api }} />
       <Assessment {...{ state, ip, rows, facts, ban, loading }} />
       <CaseEvidence {...{ state, ip, rows, facts, ban, series, select, api }} />
       <SourceEvidence detail record={ban} context="Ban review" />

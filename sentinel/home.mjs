@@ -1,3 +1,4 @@
+import { streamLog, weekly } from "./response.mjs";
 import { monitoring } from "./monitor.mjs";
 import { threatFeeds } from "./feeds.mjs";
 import { assessment, ipTools } from "./iptools.mjs";
@@ -26,7 +27,15 @@ export async function connect(store, health, env, opts) {
   const wsURL =
     base?.replace(/^http/, "ws") + (addon ? "/websocket" : "/api/websocket");
   const budget = requestBudget(store.db, () => store.config.quotas);
-  const geo = await geoDatabases(env, opts, health, undefined, budget);
+  const geo = await geoDatabases(
+    env,
+    opts,
+    health,
+    undefined,
+    budget,
+    store.db,
+  );
+  const stream = streamLog(store);
   const intel = intelligence(
     env,
     opts,
@@ -220,7 +229,7 @@ export async function connect(store, health, env, opts) {
         event_id: e.id,
       });
   }
-  function receive(input) {
+  function receive(input, forwarded = false) {
     // Commit before making any external request. Retain the original scoring window.
     const e = store.record(input);
     if (!store.config.providers.length) {
@@ -245,7 +254,10 @@ export async function connect(store, health, env, opts) {
             store.hub.match({ ...e, ...details }),
           );
         }
-        alert(store.enrich(e, details));
+        const updated = store.enrich(e, details);
+        if (forwarded && store.config.autoBlock)
+          store.guard.consider(store, updated, health, native);
+        alert(updated);
       })
       .catch(() => {
         if (!stopped) {
@@ -253,6 +265,34 @@ export async function connect(store, health, env, opts) {
           alert(e);
         }
       });
+  }
+  async function verifyLogs() {
+    if (
+      !health.connected ||
+      marker ||
+      !due(store, "log-test", 60000, Date.now())
+    )
+      return false;
+    const message = "HA Sentinel forwarding check " + randomUUID();
+    marker = message;
+    health.logCheck = "Waiting for forwarded marker";
+    probeTimer = setTimeout(() => {
+      marker = null;
+      health.logCheck =
+        "No marker received · check system_log.fire_event and log filtering";
+    }, 15000);
+    probeTimer.unref();
+    const ok = await post("services/system_log/write", {
+      logger: "ha_sentinel.diagnostic",
+      level: "warning",
+      message,
+    });
+    if (!ok && marker === message) {
+      marker = null;
+      clearTimeout(probeTimer);
+      health.logCheck = "Could not write diagnostic warning";
+    }
+    return true;
   }
   function start() {
     if (!base || !token) {
@@ -294,6 +334,12 @@ export async function connect(store, health, env, opts) {
         }
         if (m.type === "result" && m.id === 1) {
           health.connected = !!m.success;
+          if (
+            stream.transition(health.connected) &&
+            store.config.verifyReconnect &&
+            due(store, "reconnect-probe", 900000, Date.now())
+          )
+            void verifyLogs();
           health.stream = m.success
             ? "Subscribed · requires fire_event"
             : "Subscription rejected";
@@ -313,7 +359,7 @@ export async function connect(store, health, env, opts) {
           }
           const input = parseLog(m.event.data);
           if (input) {
-            receive(input);
+            receive(input, true);
             if (addressKind(input.ip) !== "documentation") {
               health.received = true;
               health.lastDelivery = Date.now();
@@ -339,6 +385,7 @@ export async function connect(store, health, env, opts) {
         route(
           "Monitoring stream disconnected. Check Home Assistant connectivity.",
         );
+      stream.transition(false);
       health.connected = false;
       health.stream = "Disconnected · retrying";
       if (!stopped) retry = setTimeout(start, 15000);
@@ -367,6 +414,7 @@ export async function connect(store, health, env, opts) {
       batch = 0;
     }
     archives.purge();
+    archives.tick();
     monitor.tick().catch(() => {
       if (!stopped) health["Scheduled reviews"] = "Review interrupted";
     });
@@ -408,6 +456,7 @@ export async function connect(store, health, env, opts) {
                 ),
               )
             ]++;
+        const report = days === 7 ? weekly(store.db, 0, now) : null;
         const peak = Math.max(...bars, 1);
         route(
           "Last " +
@@ -417,6 +466,17 @@ export async function connect(store, health, env, opts) {
             " failed requests from " +
             totals.sources +
             " sources." +
+            (report
+              ? " " +
+                report.first +
+                " first seen, " +
+                report.recurring +
+                " recurring. " +
+                report.changed +
+                " changed verdicts, " +
+                report.requests +
+                " provider requests."
+              : "") +
             (c.briefingChart
               ? "\n" +
                 bars
@@ -456,34 +516,8 @@ export async function connect(store, health, env, opts) {
     receive,
     providerHistory: budget.history,
     archives,
-    async verifyLogs() {
-      if (
-        !health.connected ||
-        marker ||
-        !due(store, "log-test", 60000, Date.now())
-      )
-        return false;
-      const message = "HA Sentinel forwarding check " + randomUUID();
-      marker = message;
-      health.logCheck = "Waiting for forwarded marker";
-      probeTimer = setTimeout(() => {
-        marker = null;
-        health.logCheck =
-          "No marker received · check system_log.fire_event and log filtering";
-      }, 15000);
-      probeTimer.unref();
-      const ok = await post("services/system_log/write", {
-        logger: "ha_sentinel.diagnostic",
-        level: "warning",
-        message,
-      });
-      if (!ok && marker === message) {
-        marker = null;
-        clearTimeout(probeTimer);
-        health.logCheck = "Could not write diagnostic warning";
-      }
-      return true;
-    },
+    verifyLogs,
+    streamLog: stream,
     feeds,
     monitor,
     refreshFeeds,

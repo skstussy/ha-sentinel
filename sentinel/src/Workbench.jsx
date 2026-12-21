@@ -27,7 +27,7 @@ function waitText(time, now) {
   if (mins < 1440) return Math.floor(mins / 60) + "h " + (mins % 60) + "m";
   return Math.floor(mins / 1440) + "d " + Math.floor((mins % 1440) / 60) + "h";
 }
-function Countdown({ until }) {
+export function Countdown({ until }) {
   const [now, tick] = useState(Date.now);
   useEffect(() => {
     if (!until) return;

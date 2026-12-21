@@ -1,3 +1,4 @@
+import { weekly } from "./response.mjs";
 import { ipTools } from "./iptools.mjs";
 import { providerNames } from "./shared.mjs";
 import { saveBackup } from "./vault.mjs";
@@ -37,6 +38,7 @@ export async function makeApp(env = process.env, args = process.argv) {
     demo,
     enforcement,
     protectedRanges: [...safe, ...proxies],
+    adminRanges: safe,
   });
   const health = new Proxy(
     {
@@ -209,9 +211,13 @@ export async function makeApp(env = process.env, args = process.argv) {
         return res.sendStatus(401);
       req.sessionId = hash(id).toString("hex");
     }
+    if (enforcement) store.guard.protect(req.peer);
     req.actor ??= demo ? "demo" : "admin";
     next();
   });
+  app.get("/api/weekly", (req, res) =>
+    res.json(weekly(store.db, req.query.previous === "1" ? 1 : 0)),
+  );
   app.get("/api/tools", (_req, res) => res.json(tools.list()));
   app.post("/api/tools", async (req, res) => {
     const result = await tools.run(req.body);
@@ -231,7 +237,7 @@ export async function makeApp(env = process.env, args = process.argv) {
         revisions.get().n,
         health,
         live?.reviews.progress(),
-        live?.archives.state().phase,
+        live?.archives.phase(),
         Math.floor(Date.now() / 60000),
       ]),
     ).toString("hex");
@@ -246,6 +252,7 @@ export async function makeApp(env = process.env, args = process.argv) {
       usage: live?.usage(),
       providerHistory: live?.providerHistory(),
       collector: live?.archives.state(),
+      streamLog: live?.streamLog.state(),
       bans,
       rev,
     });
@@ -269,6 +276,17 @@ export async function makeApp(env = process.env, args = process.argv) {
     const address = ip(req.query.ip);
     if (!address) return res.status(400).json({ error: "Invalid address" });
     res.json(store.reputation(address));
+  });
+  app.get("/api/ownership", (req, res) => {
+    const address = ip(req.query.ip);
+    if (!address) return res.sendStatus(400);
+    res.json(
+      store.db
+        .prepare(
+          "SELECT provider,at,asn,org FROM ownership WHERE ip=? ORDER BY at DESC LIMIT 500",
+        )
+        .all(address),
+    );
   });
   app.get("/api/source", (req, res) => {
     const address = ip(req.query.ip),
@@ -319,11 +337,9 @@ export async function makeApp(env = process.env, args = process.argv) {
   app.post("/api/action", async (req, res) => {
     if (req.body?.action === "verify-logs") {
       if (!live || req.body.confirmed !== true || !(await live.verifyLogs()))
-        return res
-          .status(400)
-          .json({
-            error: "Connect the stream and allow one minute between tests.",
-          });
+        return res.status(400).json({
+          error: "Connect the stream and allow one minute between tests.",
+        });
       store.audit(req.actor, "Requested forwarding check");
       return res.json({ ok: true });
     }

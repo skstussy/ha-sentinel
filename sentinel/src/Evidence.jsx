@@ -428,6 +428,28 @@ export function Signals({ profile: p, compact = false, state, threat }) {
             <Radio size={15} /> VPN ASSESSMENT
           </small>
           <h3>{p.label}</h3>
+          {p.assessment && (
+            <>
+              <b className="rxChip" data-level={p.disputed ? "Medium" : ""}>
+                {p.assessment.balance}
+              </b>
+              <p>
+                {p.assessment.kind} · support {p.assessment.yes} / against{" "}
+                {p.assessment.no}
+              </p>
+              {!compact && (
+                <details>
+                  <summary>How evidence is weighted</summary>Recent exit
+                  activity gets four points, a provider verdict two and shared
+                  infrastructure lists one in total. Older signals in the second
+                  half of the freshness window count half. Stale signals and
+                  list misses carry no weight. Hosting with an unnamed VPN
+                  signal can suggest a private tunnel. Neither a score nor a
+                  listed network proves how this connection was made.
+                </details>
+              )}
+            </>
+          )}
           <p>
             {p.disputed
               ? p.rows

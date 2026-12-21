@@ -22,7 +22,7 @@ import {
   historyMatrix,
   deviceContext,
 } from "./revision.mjs";
-import { ProviderTests, ProviderStats } from "./Workbench";
+import { Countdown, ProviderTests, ProviderStats } from "./Workbench";
 import { Help } from "./Help";
 import ipaddr from "ipaddr.js";
 const when = (t) => (t ? new Date(t).toLocaleString() : "No record");
@@ -44,7 +44,9 @@ function services(state) {
       !h?.lastGood &&
       !h?.consecutive &&
       !(usage?.until > state.now)
-        ? "On demand"
+        ? state.config.archiveAuto
+          ? "Automatic"
+          : "On demand"
         : on &&
             !usage?.disabled &&
             !["CollecTor", "MaxMind"].includes(name) &&
@@ -161,7 +163,9 @@ export function Providers({ state, go, action }) {
                     {on
                       ? state.health[name] ||
                         (name === "CollecTor"
-                          ? "Optional archive · month only"
+                          ? state.config.archiveAuto
+                            ? "Automatic archives · month only"
+                            : "Optional archive · month only"
                           : status === "Passive"
                             ? "Local cache only"
                             : "No checks yet")
@@ -182,7 +186,10 @@ export function Providers({ state, go, action }) {
                 <small>Last success · {when(h.lastGood)}</small>
               )}
               {u?.until > state.now && (
-                <small>Next eligible · {when(u.until)}</small>
+                <small>
+                  Next eligible · {when(u.until)} ·{" "}
+                  <Countdown until={u.until} />
+                </small>
               )}
               <Availability history={h?.hours} />
               {u && (
@@ -223,6 +230,20 @@ export function Maintenance({ state, action }) {
           <Radio />
           Log forwarding
         </h3>
+        {state.streamLog && (
+          <details>
+            <summary>{state.streamLog.uptime}% connected since startup</summary>
+            <small>
+              Since {when(state.streamLog.started)} · subscription time excludes
+              downtime while Sentinel was stopped.
+            </small>
+            {state.streamLog.history.map((r, i) => (
+              <div key={i}>
+                {when(r.at)} · {r.status}
+              </div>
+            ))}
+          </details>
+        )}
         <b role="status">{h.logCheck || "No test this session"}</b>
         <small>Last marker · {when(h.logVerified)}</small>
         <p>
@@ -703,7 +724,20 @@ export function Pulse({ state, go, rows }) {
   return (
     <section className="card opsCard stack2 revPulse">
       <div className="revStrip">
-        <div>
+        <button
+          className="rxPeak"
+          onClick={() => go(17)}
+          title="Open response queue"
+        >
+          <svg viewBox="0 0 100 57" aria-hidden="true">
+            <path d="M8 50A42 42 0 0 1 92 50" stroke="var(--line)" />
+            <path
+              d="M8 50A42 42 0 0 1 92 50"
+              stroke={tint}
+              pathLength="100"
+              strokeDasharray={peak + " 100"}
+            />
+          </svg>
           <small>Peak score · 24h</small>
           <b>
             <Activity size={16} /> {level} · {peak}
@@ -711,7 +745,7 @@ export function Pulse({ state, go, rows }) {
           <div className="revScale">
             <i style={{ width: peak + "%", background: tint }} />
           </div>
-        </div>
+        </button>
         <button onClick={() => go(13, { bucket: "High" })}>
           <small>High priority</small>
           <b>{high.size} sources</b>

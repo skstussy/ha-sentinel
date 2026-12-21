@@ -1,3 +1,4 @@
+import { responseGuard } from "./response.mjs";
 import { activity } from "./activity.mjs";
 import { centre } from "./centre.mjs";
 import { casebook, snapshot, checks } from "./operations.mjs";
@@ -87,7 +88,12 @@ function unpack({ id, data, ip, status, notes, incident }) {
 }
 export function database(
   filename,
-  { demo = false, enforcement = false, protectedRanges = [] } = {},
+  {
+    demo = false,
+    enforcement = false,
+    protectedRanges = [],
+    adminRanges = protectedRanges,
+  } = {},
 ) {
   const db = new DatabaseSync(demo ? ":memory:" : filename);
   db.exec(`PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
@@ -98,6 +104,7 @@ export function database(
  CREATE TABLE IF NOT EXISTS policy(ip TEXT PRIMARY KEY,status TEXT,until INTEGER,time INTEGER);
  CREATE TABLE IF NOT EXISTS provider_cache(service TEXT NOT NULL, address TEXT NOT NULL, observed INTEGER NOT NULL, expires INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(service,address));
  CREATE INDEX IF NOT EXISTS cache_expiry ON provider_cache(expires);
+ CREATE TABLE IF NOT EXISTS ownership(ip TEXT,provider TEXT,at INTEGER,asn INTEGER,org TEXT,PRIMARY KEY(ip,provider,at));
  CREATE TABLE IF NOT EXISTS reputation(ip TEXT,provider TEXT,at INTEGER,data TEXT NOT NULL,PRIMARY KEY(ip,at,provider));
  CREATE TABLE IF NOT EXISTS manual_verdicts(ip TEXT NOT NULL,provider TEXT NOT NULL,at INTEGER NOT NULL,data TEXT NOT NULL,origin TEXT NOT NULL,PRIMARY KEY(ip,at,provider));
  CREATE TABLE IF NOT EXISTS ban_reviews(ip TEXT PRIMARY KEY,banned INTEGER,checked INTEGER NOT NULL,data TEXT NOT NULL);
@@ -106,6 +113,7 @@ export function database(
  CREATE TEMP VIEW monitor_events AS SELECT * FROM events WHERE id NOT IN (SELECT id FROM archived_tests);
  CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,time INTEGER,actor TEXT,action TEXT,target TEXT);`);
   const q = (sql) => db.prepare(sql);
+  const guard = responseGuard(db);
   const activityLog = activity(db);
   activityLog.recover();
   const saved = JSON.parse(q("SELECT data FROM config").get()?.data || "null");
@@ -135,10 +143,31 @@ export function database(
   const saveSignal = q("INSERT OR IGNORE INTO reputation VALUES (?,?,?,?)");
   // Manual checks must never trigger a watch alert or change its baseline.
   const pin = q("INSERT OR IGNORE INTO manual_verdicts VALUES (?,?,?,?,?)");
+  function network(address, provider, row) {
+    const asn = Number(row?.asn);
+    if (
+      !Number.isSafeInteger(asn) ||
+      asn < 1 ||
+      asn > 4294967295 ||
+      !Number.isSafeInteger(row.at) ||
+      row.at <= 0 ||
+      row.at > Date.now() + 60000
+    )
+      return;
+    const org = cleanNote(row.org || row.isp || "").slice(0, 100);
+    q("INSERT OR IGNORE INTO ownership VALUES(?,?,?,?,?)").run(
+      address,
+      provider,
+      row.at,
+      asn,
+      org,
+    );
+  }
   function saveManual(address, provider, row) {
     if (demo || !external(address)) return false;
     const fields = verdict(provider, row);
     if (!fields) return false;
+    network(address, provider, row);
     pin.run(address, provider, row.at, JSON.stringify(fields), "IP Tools");
     return true;
   }
@@ -179,6 +208,7 @@ export function database(
   function remember(address, observations, { silent = false } = {}) {
     if (!observations || demo || addressKind(address) !== "public") return;
     for (const [provider, row] of Object.entries(observations)) {
+      network(address, provider, row);
       const fields = verdict(provider, row);
       if (fields)
         if (
@@ -191,8 +221,18 @@ export function database(
   }
   function purge() {
     const cutoff = Date.now() - config.retention * day;
+    q("DELETE FROM ownership WHERE at<?").run(cutoff);
     hub.purge(cutoff);
     activityLog.purge(cutoff);
+    for (const [table, field] of [
+      ["protected_peers", "seen"],
+      ["auto_response", "at"],
+    ])
+      q("DELETE FROM " + table + " WHERE " + field + "<?").run(
+        Date.now() - day,
+      );
+    if (q("SELECT 1 FROM sqlite_master WHERE name='stream_log'").get())
+      q("DELETE FROM stream_log WHERE at<?").run(cutoff);
     q("DELETE FROM provider_cache WHERE expires<=? OR observed<=?").run(
       Date.now(),
       Date.now() - config.cacheHours * 3600000,
@@ -366,6 +406,53 @@ export function database(
   function action(body, actor, peer) {
     const { action, id, confirmed, minutes = 0 } = body;
     const address = ip(body.ip);
+    if (action === "respond") {
+      const stages = {
+        review: "Investigating",
+        "false-positive": "Resolved",
+        legitimate: "Legitimate",
+      };
+      if (
+        !Object.hasOwn(stages, body.decision) ||
+        !address ||
+        !Number.isSafeInteger(id) ||
+        !cleanNote(body.reason)
+      )
+        return "Choose a decision and supply a short reason.";
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const row = q(
+          "SELECT 1 FROM monitor_events WHERE id=? AND ip=? AND status IS NULL",
+        ).get(id, address);
+        const error = !row
+          ? "Already reviewed or expired. Refresh the queue."
+          : hub.change(
+              {
+                action: "case-file",
+                ip: address,
+                revision: body.revision,
+                stage: stages[body.decision],
+                note: "",
+                reason: body.reason,
+              },
+              actor,
+            );
+        if (error) {
+          db.exec("ROLLBACK");
+          return error;
+        }
+        q("UPDATE events SET status=? WHERE id=?").run(
+          body.decision === "review" ? "reviewed" : "dismissed",
+          id,
+        );
+        audit(actor, "Decision · " + body.decision + " · #" + id, address);
+        db.exec("COMMIT");
+        return;
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
+    }
     if (action === "storage-maintenance") {
       if (body.confirmed !== true) return "Confirm cleanup first.";
       purge();
@@ -438,6 +525,31 @@ export function database(
       target = Object.keys(config)
         .filter((k) => JSON.stringify(config[k]) !== JSON.stringify(r.data[k]))
         .join(", ");
+      if (
+        r.data.autoBlock &&
+        [
+          "autoBlock",
+          "autoFailures",
+          "autoScore",
+          "autoMinutes",
+          "rules",
+          "cacheHours",
+          "osintMode",
+          "providers",
+        ].some((k) => JSON.stringify(config[k]) !== JSON.stringify(r.data[k]))
+      ) {
+        if (
+          demo ||
+          !enforcement ||
+          !peer ||
+          confirmed !== true ||
+          !matches(peer, adminRanges) ||
+          r.data.osintMode !== "active" ||
+          !r.data.providers.includes("AbuseIPDB")
+        )
+          return "Automatic blocking requires confirmation from a protected network, a configured proxy and active AbuseIPDB.";
+        q("REPLACE INTO schedule VALUES('response-start',?)").run(Date.now());
+      }
       config = r.data;
       q("REPLACE INTO config VALUES(1,?)").run(JSON.stringify(config));
       purge();
@@ -528,6 +640,7 @@ export function database(
     get config() {
       return config;
     },
+    guard,
     simulate,
     state,
     action,

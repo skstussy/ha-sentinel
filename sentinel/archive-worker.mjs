@@ -32,13 +32,8 @@ export async function parseArchive(buffer, month) {
       stream.resume();
       return;
     }
-    const name = header.name.split("/").at(-1);
-    if (
-      !/^\d{4}-\d\d-\d\d-\d\d-\d\d-\d\d$/.test(name) ||
-      name.slice(0, 7) !== month ||
-      seen.has(name)
-    )
-      return next(Error("Invalid snapshot"));
+    const name = snapshotName(header.name, month);
+    if (!name || seen.has(name)) return next(Error("Invalid snapshot"));
     seen.add(name);
     let text = "";
     stream.setEncoding("utf8");
@@ -86,3 +81,21 @@ if (parentPort && workerData?.archive)
   parseArchive(workerData.archive, workerData.month)
     .then((data) => parentPort.postMessage(data))
     .catch(() => parentPort.postMessage(null));
+
+// Some CollecTor exports retain the descriptor suffix. Deduplicate by instant.
+export function snapshotName(path, month) {
+  const name = path
+    .split("/")
+    .at(-1)
+    .replace(/-exit-list$/, "");
+  if (
+    !/^\d{4}-\d\d-\d\d-\d\d-\d\d-\d\d$/.test(name) ||
+    name.slice(0, 7) !== month
+  )
+    return null;
+  const iso =
+    name.slice(0, 10) + "T" + name.slice(11).replaceAll("-", ":") + ".000Z";
+  return Number.isFinite(Date.parse(iso)) && new Date(iso).toISOString() === iso
+    ? name
+    : null;
+}

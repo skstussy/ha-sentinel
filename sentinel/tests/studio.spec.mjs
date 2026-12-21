@@ -141,8 +141,8 @@ test("installed versions are honest about missing, stale or mismatched signals",
   await expect(p.getByText("Snapshots disabled")).toBeVisible();
   for (const [version, age, expected] of [
     ["1.9.0", 0, "Version mismatch"],
-    ["2.0.8", 180000, "No recent version signal"],
-    ["2.0.8", 0, "Versions match"],
+    ["2.0.9", 180000, "No recent version signal"],
+    ["2.0.9", 0, "Versions match"],
   ]) {
     await p.route("**/api/state?*", async (route) => {
       const response = await route.fetch(),
@@ -217,4 +217,64 @@ test("provider status, storage, case organizer, in-memory drafts and globe tour"
   await p.getByText("Leave globe tour").click();
   await p.getByText("Review this source").click();
   await expect(p.locator(".caseGrid article h2")).toBeVisible();
+});
+
+test("response queue groups sources, saves a decision and respects privacy on mobile", async ({
+  page: p,
+}) => {
+  await nav(p, "Response Centre");
+  const root = p.locator(".rxWrap");
+  await expect(root).toContainText("sources");
+  await expect(root.locator(".rxEntry")).toHaveCount(8);
+  const entries = await root
+    .locator(".rxEntry span")
+    .evaluateAll((rows) => rows.map((r) => r.firstChild.textContent));
+  expect(new Set(entries).size).toBe(8);
+  await root.getByLabel("Decision reason").fill("Verified test fixture");
+  await root.getByText("Save decision").click();
+  await expect(p.getByText("Decision saved")).toBeVisible();
+  await root.getByRole("button", { name: "Decided", exact: true }).click();
+  await expect(root.locator(".rxDecision")).toContainText("Event reviewed");
+  await p.getByTitle("Screenshot privacy").click();
+  await expect(root).not.toContainText(entries[0]);
+  await expect(root.getByText("Investigate", { exact: true })).toHaveCount(0);
+  await p.setViewportSize({ width: 360, height: 820 });
+  expect(
+    await p.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+  ).toBeLessThanOrEqual(1);
+});
+test("weekly report switches weeks and downloads only redacted aggregates", async ({
+  page: p,
+}) => {
+  await nav(p, "Reports");
+  const r = p.locator(".rxWeekly");
+  await expect(r).toContainText("Recurring");
+  await r.getByText("Previous 7 days").click();
+  const [download] = await Promise.all([
+    p.waitForEvent("download"),
+    r.getByText("Redacted weekly PDF").click(),
+  ]);
+  const data = (await readFile(await download.path())).toString();
+  expect(data).toContain("WEEKLY INTELLIGENCE");
+  expect(data).not.toMatch(/\d+\.\d+\.\d+\.\d+|Verified test fixture|https?:/);
+});
+test("linked sources support keyboard navigation, narrow viewports and reduced motion", async ({
+  page: p,
+}) => {
+  await p.emulateMedia({ reducedMotion: "reduce" });
+  await nav(p, "Investigation Centre");
+  const graph = p.locator(".rxOrbit");
+  await expect(graph).toBeVisible();
+  const node = graph.getByLabel("Inspect source 2", { exact: true });
+  expect(
+    (await graph.locator(":scope > svg").boundingBox()).height,
+  ).toBeGreaterThan(100);
+  await node.press("Enter");
+  await expect(node).toHaveAttribute("data-active", "true");
+  await expect(node.locator("line")).toHaveCSS("animation-name", "none");
+  await p.setViewportSize({ width: 360, height: 820 });
+  expect(
+    await p.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+  ).toBeLessThanOrEqual(1);
+  await graph.getByText("Open linked case").click();
 });

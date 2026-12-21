@@ -1,0 +1,313 @@
+.rxWrap,
+.rxSwipe,
+.rxLayout,
+.rxGroups,
+.rxNumbers,
+.rxOrbit {
+  display: grid;
+  min-width: 0;
+  gap: 16px;
+  align-items: start;
+  overflow-wrap: anywhere;
+}
+.rxLayout {
+  grid-template-columns: minmax(290px, 2fr) minmax(0, 3fr);
+}
+.rxTabs,
+.rxToast,
+.rxEntry,
+.rxChip,
+.rxBar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.rxTabs small {
+  color: var(--subtle);
+}
+.rxEntry,
+.rxBar,
+.rxNumbers > div,
+.rxChip {
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 5%, var(--card));
+  color: var(--ink);
+  border: 1px solid var(--line);
+  padding: 12px;
+}
+.rxEntry {
+  display: grid;
+  text-align: left;
+  grid-template-columns: auto 1fr auto;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  gap: 12px;
+  line-height: 1.65;
+}
+.rxEntry small,
+.rxRelationships small,
+.rxNumbers small,
+.rxDecision small,
+.rxGroups small {
+  display: block;
+  color: var(--subtle);
+  font-weight: 400;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.rxTabs .btn[aria-pressed="true"],
+.rxEntry:is(:hover, [aria-pressed="true"]) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--card));
+}
+.rxEntry[aria-pressed="true"] {
+  box-shadow: inset 3px 0 var(--accent);
+}
+.rxChip {
+  --tone: var(--accent);
+  width: fit-content;
+  padding: 5px 10px;
+  border-radius: 50px;
+  line-height: 1.5;
+  border: 1px solid color-mix(in srgb, var(--tone) 56%, var(--line));
+  background: color-mix(in srgb, var(--tone) 11%, var(--card));
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.rxChip:before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+.rxChip[data-level="Critical"] {
+  --tone: #eb435e;
+}
+.rxChip[data-level="High"] {
+  --tone: #eb7528;
+}
+.rxChip[data-level="Medium"] {
+  --tone: #dfaa18;
+}
+.rxChip[data-level="Low"] {
+  --tone: #14ad89;
+}
+.rxDecision label,
+.rxOrbit label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 600;
+  font-size: 13px;
+}
+.rxDecision input,
+.rxDecision select,
+.rxOrbit select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 16px;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--card);
+  padding: 11px;
+}
+.rxDecision h2 {
+  overflow-wrap: anywhere;
+}
+.rxToast {
+  position: fixed;
+  bottom: 22px;
+  right: 22px;
+  z-index: 50;
+  box-shadow: 0 8px 42px #06142525;
+  border-left: 4px solid var(--accent);
+  max-width: calc(100% - 44px);
+}
+.rxToast button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rxNumbers,
+.rxGroups {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+}
+.rxWeekly {
+  margin-bottom: 16px;
+}
+.rxNumbers strong {
+  font-size: clamp(21px, 2.5vw, 32px);
+  font-variant-numeric: tabular-nums;
+}
+.rxBar {
+  position: relative;
+  justify-content: space-between;
+  overflow: hidden;
+  padding: 7px 0;
+  font-size: 13px;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+.rxBar:after {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  content: "";
+  width: var(--share);
+  height: 3px;
+  background: var(--accent);
+  border-radius: 3px;
+  transform-origin: left;
+}
+.rxOrbit {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
+  align-items: center;
+}
+.rxOrbit > svg {
+  height: auto;
+  aspect-ratio: 320/180;
+  width: 100%;
+  max-height: 230px;
+  background: radial-gradient(
+    ellipse,
+    color-mix(in srgb, var(--accent) 11%, transparent),
+    transparent 70%
+  );
+}
+.rxOrbit circle {
+  fill: var(--card);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+.rxOrbit text {
+  fill: var(--ink);
+  text-anchor: middle;
+  font-size: 12px;
+  font-weight: 650;
+}
+.rxOrbit line {
+  stroke: var(--line);
+  stroke-width: 2;
+}
+.rxOrbit g {
+  cursor: pointer;
+}
+.rxOrbit g:is(:hover, :focus, [data-active="true"]) circle {
+  fill: color-mix(in srgb, var(--accent) 27%, var(--card));
+  stroke-width: 3;
+}
+.rxOrbit g[data-active="true"] line {
+  stroke: var(--accent);
+  stroke-dasharray: 5 4;
+}
+.rxOrbit .btn {
+  margin-top: 12px;
+}
+.rxPeak > svg {
+  height: 38px;
+  width: 66px;
+  fill: none;
+  stroke-width: 9;
+  stroke-linecap: round;
+  margin: 0 0 4px;
+}
+.rxRing {
+  opacity: 0.65;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+@keyframes rxDraw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes rxExpand {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes rxIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@keyframes rxPing {
+  from {
+    transform: scale(0.8);
+    opacity: 0.85;
+  }
+  to {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+@keyframes rxDash {
+  to {
+    stroke-dashoffset: -36;
+  }
+}
+@keyframes rxSweep {
+  from {
+    stroke-dasharray: 0 100;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-calm="true"]) {
+    .rxDecision,
+    .rxToast {
+      animation: rxIn 0.28s ease-out;
+    }
+    .rxTrace {
+      stroke-dasharray: 1;
+      animation: rxDraw 1s ease-out;
+    }
+    .rxBar:after {
+      animation: rxExpand 0.6s ease-out;
+    }
+    .rxPeak path:last-child {
+      animation: rxSweep 0.8s ease-out;
+      transition: stroke-dasharray 0.45s;
+    }
+    .rxRing {
+      animation: rxPing 2.8s ease-out infinite;
+    }
+    .rxHot {
+      filter: drop-shadow(0 0 2px currentColor);
+    }
+    .rxOrbit g[data-active="true"] line {
+      animation: rxDash 2s linear infinite;
+    }
+    .rxEntry,
+    .revGauge > div:first-child {
+      transition:
+        background 0.25s,
+        border-color 0.2s,
+        transform 0.25s;
+    }
+    .revProvider:hover .revGauge > div:first-child {
+      transform: scale(1.05);
+    }
+  }
+}
+@media (max-width: 900px) {
+  .rxLayout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rxLayout > section {
+    max-height: 340px;
+    overflow: auto;
+  }
+  .rxSwipe {
+    touch-action: pan-y pinch-zoom;
+  }
+  .rxNumbers {
+    grid-template-columns: 1fr 1fr;
+  }
+}

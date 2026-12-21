@@ -40,6 +40,74 @@ export function collector(
   db.exec(
     "CREATE TABLE IF NOT EXISTS tor_months(month TEXT PRIMARY KEY,checked INTEGER,snapshots INTEGER,bytes INTEGER);CREATE TABLE IF NOT EXISTS tor_days(date TEXT PRIMARY KEY,month TEXT REFERENCES tor_months ON DELETE CASCADE,addresses TEXT)",
   );
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS archive_retry(month TEXT PRIMARY KEY,until INTEGER)",
+  );
+  const retry = q("SELECT until FROM archive_retry WHERE month=?");
+  // Bound the automatic queue to the same number of months as the cache.
+  const dates = q(
+    "SELECT ip,strftime('%Y-%m-%d',time/1000,'unixepoch') date FROM monitor_events WHERE time<? GROUP BY date,ip ORDER BY date DESC LIMIT 25000",
+  );
+  function cases() {
+    const latestDay = Date.parse(utcDay(clock())) - day;
+    const items = new Map();
+    function add(address, date) {
+      if (
+        !date ||
+        Date.parse(date) >= latestDay ||
+        addressKind(address) !== "public"
+      )
+        return;
+      items.set(date + " " + address, { ip: address, date });
+    }
+    for (const b of reviews.state().items)
+      if (b.review && b.banned) add(b.ip, utcDay(b.banned));
+    for (const r of dates.all(latestDay)) add(r.ip, r.date);
+    return [...items.values()].sort((a, b) => b.date.localeCompare(a.date));
+  }
+  let summary = { eligible: 0, checked: 0, hits: 0, matches: [] };
+  function tick() {
+    if (closed || job || !store.config.archiveAuto) {
+      if (!store.config.archiveAuto)
+        summary = { eligible: 0, checked: 0, hits: 0, matches: [] };
+      return;
+    }
+    const rows = cases(),
+      months = new Map(),
+      valid = new Map(
+        loaded
+          .all()
+          .filter((m) => m.checked >= cutoff())
+          .map((m) => [m.month, m]),
+      );
+    let date, addresses;
+    summary = { eligible: rows.length, checked: 0, hits: 0, matches: [] };
+    for (const r of rows) {
+      const m = r.date.slice(0, 7);
+      if (months.size < 6 && !months.has(m)) months.set(m, r);
+      if (!valid.has(m)) continue;
+      if (r.date !== date) {
+        date = r.date;
+        const data = saved.get(date);
+        addresses = data && new Set(JSON.parse(data.addresses));
+      }
+      if (!addresses) continue;
+      summary.checked++;
+      if (addresses.has(r.ip)) {
+        summary.hits++;
+        if (summary.matches.length < 100) summary.matches.push(r);
+      }
+    }
+    for (const [month, row] of [...months].sort(
+      ([a], [b]) => (valid.get(a)?.checked || 0) - (valid.get(b)?.checked || 0),
+    )) {
+      const item = info(row.ip, row.date);
+      if (!item.error && item.next <= clock()) {
+        start(row.ip, row.date);
+        break;
+      }
+    }
+  }
   const latest = q("SELECT * FROM tor_months WHERE month=?"),
     saved = q("SELECT addresses FROM tor_days WHERE date=?");
   const remove = q("DELETE FROM tor_months WHERE checked<?"),
@@ -95,7 +163,8 @@ export function collector(
       checked: valid ? meta.checked : 0,
       snapshots: valid ? meta.snapshots : 0,
       match: record ? JSON.parse(record.addresses).includes(address) : null,
-      next,
+      next: Math.max(next, retry.get(month)?.until || 0),
+      retry: retry.get(month)?.until || 0,
       phase,
       current,
     };
@@ -141,6 +210,7 @@ export function collector(
         q(
           "DELETE FROM tor_months WHERE month IN (SELECT month FROM tor_months ORDER BY checked DESC LIMIT -1 OFFSET 6)",
         ).run();
+        q("DELETE FROM archive_retry WHERE month=?").run(month);
         db.exec("COMMIT");
       } catch (e) {
         db.exec("ROLLBACK");
@@ -157,33 +227,40 @@ export function collector(
       job = null;
     }
   }
+  function start(address, date) {
+    const row = info(address, date);
+    if (row.error) return row;
+    if (row.retry > clock()) return { error: "Archive retry pending." };
+    if (row.next > clock()) return { phase: "Cached" };
+    if (job || closed) return { error: "Another archive is running." };
+    try {
+      budget.take("CollecTor");
+    } catch {
+      return { error: "Archive quota or cooldown active." };
+    }
+    q("REPLACE INTO archive_retry VALUES(?,?)").run(row.month, clock() + day);
+    job = new AbortController();
+    phase = "Downloading";
+    current = row.month;
+    void download(row.month);
+    return { phase };
+  }
   return {
     info,
-    start(address, date) {
-      const row = info(address, date);
-      if (row.error) return row;
-      if (row.next > clock()) return { phase: "Cached" };
-      if (job || closed) return { error: "Another archive is running." };
-      try {
-        budget.take("CollecTor");
-      } catch {
-        return { error: "Archive quota or cooldown active." };
-      }
-      job = new AbortController();
-      phase = "Downloading";
-      current = row.month;
-      void download(row.month);
-      return { phase };
-    },
+    start,
+    tick,
+    phase: () => phase,
     state() {
       return {
         phase,
         current,
+        summary: store.config.archiveAuto ? summary : null,
         archives: loaded.all().filter((m) => m.checked >= cutoff()),
       };
     },
     purge() {
       remove.run(cutoff());
+      q("DELETE FROM archive_retry WHERE until<=?").run(clock());
     },
     stop() {
       closed = true;
